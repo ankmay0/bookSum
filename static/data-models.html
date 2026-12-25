@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data models · bookSum</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-2-1.6-5-2-9-2v14c4 0 7 .4 9 2 2-1.6 5-2 9-2V4c-4 0-7 .4-9 2zM12 6v14"/></svg>
+    <div><h1>bookSum</h1><p>What bookSum stores about each book.</p></div>
+    <nav>
+      <a class="button quiet" href="./">Library</a>
+      <a class="button quiet" href="how-it-works.html">How it works</a>
+      <a class="button quiet" href="architecture.html">Architecture</a>
+      <a class="button quiet" href="data-flow.html">Data flow</a>
+      <a class="button quiet" href="data-models.html" aria-current="page">Data models</a>
+      <a class="button quiet" href="api.html">API</a>
+    </nav>
+  </header>
+
+  <section class="card doc">
+    <h2>How they connect</h2>
+    <p class="muted">One book has many summaries, passages and embeddings. The app keeps these links itself, the database does not enforce them.</p>
+    <div class="node blue"><b><code>books</code></b><small>One row per book. Its <code>id</code> links everything</small></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <div class="tiles">
+<div class="node green"><b><code>summaries</code></b><small>Many per book: whole book, chapters, chunks</small></div>
+<div class="node amber"><b><code>passages</code></b><small>Many per book: the original text</small></div>
+<div class="node purple"><b>Chroma <code>library</code></b><small>One entry per summary and per passage</small></div>
+    </div>
+  </section>
+
+  <section class="card doc">
+    <h2>books</h2>
+    <p class="muted">SQLite table in data/library.db</p>
+    <div class="scroll"><table>
+      <tr><th>Field</th><th>Type</th><th>Meaning</th></tr>
+      <tr><td><code>id</code></td><td>text, key</td><td>First 32 characters of the file's SHA-256 fingerprint</td></tr>
+      <tr><td><code>title</code></td><td>text</td><td>The file name, tidied</td></tr>
+      <tr><td><code>shelf</code></td><td>text</td><td>Up to 60 characters. Default: My books</td></tr>
+      <tr><td><code>unit</code></td><td>text</td><td><code>Page</code> for PDF, <code>Section</code> for EPUB, <code>Part</code> for text and Markdown</td></tr>
+      <tr><td><code>pages</code></td><td>integer</td><td>How many of those units</td></tr>
+      <tr><td><code>seconds</code></td><td>number</td><td>How long reading the book took</td></tr>
+      <tr><td><code>added</code></td><td>number</td><td>When it was added, in seconds since 1970</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
+    <h2>summaries</h2>
+    <p class="muted">SQLite table in data/library.db</p>
+    <div class="scroll"><table>
+      <tr><th>Field</th><th>Type</th><th>Meaning</th></tr>
+      <tr><td><code>book</code></td><td>text</td><td>The book's <code>id</code></td></tr>
+      <tr><td><code>level</code></td><td>text</td><td><code>book</code>, <code>chapter</code> or <code>chunk</code></td></tr>
+      <tr><td><code>chapter</code></td><td>text</td><td>Chapter title. <code>Whole book</code> for the book summary, empty for text before the first chapter</td></tr>
+      <tr><td><code>page</code>, <code>last_page</code></td><td>integer</td><td>First and last page covered</td></tr>
+      <tr><td><code>text</code></td><td>text</td><td>The summary</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
+    <h2>passages</h2>
+    <p class="muted">SQLite full-text table (FTS5) in data/library.db. It also matches word forms, such as habit and habits.</p>
+    <div class="scroll"><table>
+      <tr><th>Field</th><th>Type</th><th>Meaning</th></tr>
+      <tr><td><code>text</code></td><td>text, searchable</td><td>Original words, up to 1,000 characters</td></tr>
+      <tr><td><code>book</code></td><td>text</td><td>The book's <code>id</code></td></tr>
+      <tr><td><code>page</code></td><td>integer</td><td>Page it is on, counted from the start of the file</td></tr>
+      <tr><td><code>offset</code></td><td>integer</td><td>Where it starts on that page, in characters</td></tr>
+      <tr><td><code>chapter</code>, <code>section</code></td><td>text</td><td>Where it belongs. Empty when none was found</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
+    <h2>Embeddings</h2>
+    <p class="muted">Chroma collection called library, in data/chroma</p>
+    <div class="scroll"><table>
+      <tr><th>Field</th><th>Type</th><th>Meaning</th></tr>
+      <tr><td><code>id</code></td><td>text</td><td>Book <code>id</code>, a dash and a number</td></tr>
+      <tr><td><code>embedding</code></td><td>384 numbers</td><td>The meaning, made by Chroma's built-in MiniLM model</td></tr>
+      <tr><td><code>document</code></td><td>text</td><td>The summary or passage</td></tr>
+      <tr><td><code>book</code></td><td>text</td><td>The book's <code>id</code></td></tr>
+      <tr><td><code>kind</code></td><td>text</td><td><code>summary</code> or <code>original</code></td></tr>
+      <tr><td><code>chapter</code></td><td>text</td><td>Chapter title</td></tr>
+      <tr><td><code>page</code>, <code>last_page</code></td><td>integer</td><td>First and last page covered</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
+    <h2>Only in memory</h2>
+    <p class="muted">These are gone when the app stops.</p>
+    <div class="scroll"><table>
+      <tr><th>Model</th><th>Fields</th><th>Used for</th></tr>
+      <tr><td>Job</td><td><code>id</code>, <code>status</code>, <code>step</code>, <code>title</code>, <code>shelf</code>, <code>error</code></td><td>A book being read, or one that failed</td></tr>
+      <tr><td>Book</td><td><code>unit</code>, <code>pages</code>, <code>outline</code></td><td>The opened file</td></tr>
+      <tr><td>BuildState</td><td><code>id</code>, <code>filename</code>, <code>data</code>, <code>book</code>, <code>chapters</code>, <code>chunks</code>, <code>summaries</code>, <code>summary</code>, <code>sections</code>, <code>page_map</code>, <code>paragraphs</code></td><td>Passed between the build steps</td></tr>
+      <tr><td>QuestionState</td><td><code>question</code>, <code>books</code>, <code>route</code>, <code>parts</code>, <code>page</code>, <code>search</code>, <code>hits</code>, <code>answer</code></td><td>Passed between the question steps</td></tr>
+      <tr><td>Hit</td><td><code>kind</code>, <code>book</code>, <code>page</code>, <code>last_page</code>, <code>chapter</code>, <code>text</code></td><td>One piece of text found by a search</td></tr>
+    </table></div>
+  </section>
+</main>
+</body>
+</html>

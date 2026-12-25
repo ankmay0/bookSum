@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bookSum · your books, ready to answer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-2-1.6-5-2-9-2v14c4 0 7 .4 9 2 2-1.6 5-2 9-2V4c-4 0-7 .4-9 2zM12 6v14"/></svg>
+    <div><h1>bookSum</h1><p>Pick a book, a shelf or everything, then ask.</p></div>
+    <nav>
+      <a class="button quiet" href="./" aria-current="page">Library</a>
+      <a class="button quiet" href="how-it-works.html">How it works</a>
+      <a class="button quiet" href="architecture.html">Architecture</a>
+      <a class="button quiet" href="data-flow.html">Data flow</a>
+      <a class="button quiet" href="data-models.html">Data models</a>
+      <a class="button quiet" href="api.html">API</a>
+    </nav>
+  </header>
+
+  <div class="desk">
+  <section class="card" aria-labelledby="library-title">
+    <div class="row"><h2 id="library-title" class="grow">Your library</h2>
+      <button class="button quiet" id="add-open" aria-expanded="false" aria-controls="add">Add a book</button></div>
+    <form id="add" hidden>
+      <div class="row">
+        <label class="grow">Book file <input type="file" id="file" accept=".pdf,.epub,.txt,.md,.markdown" required></label>
+        <label class="grow">Shelf <input type="text" id="shelf" list="shelf-names" maxlength="60" placeholder="My books"></label>
+        <button class="button">Add to shelf</button>
+      </div>
+      <p class="muted">Choose or drop a PDF, EPUB, TXT or Markdown file up to 25 MB. Type a new name to start a new shelf.</p>
+    </form>
+    <datalist id="shelf-names"></datalist>
+    <p class="error" id="library-error" role="alert" hidden></p>
+    <div id="shelves"></div>
+  </section>
+
+  <div>
+  <section class="card" id="ask" aria-labelledby="ask-title" hidden>
+    <h2 id="ask-title">Ask your books</h2>
+    <form id="ask-form">
+      <p><label>Answer from <select id="scope"></select></label></p>
+      <p><label>Question <textarea id="question" rows="2" maxlength="2000" required placeholder="Summarise chapter 2, or: where is the lighthouse mentioned?"></textarea></label></p>
+      <button class="button" id="ask-go">Ask</button>
+    </form>
+    <div id="answers" aria-live="polite"></div>
+  </section>
+
+  <section class="card" id="book" aria-labelledby="book-title" hidden>
+    <h2 id="book-title"></h2>
+    <p class="muted" id="book-meta"></p>
+    <div class="text" id="book-summary"></div>
+    <div id="chapters"></div>
+    <form class="row" id="move" style="margin-top:20px">
+      <label class="grow">Shelf <input type="text" id="move-shelf" list="shelf-names" maxlength="60" required></label>
+      <button class="button quiet">Move</button>
+      <button class="button quiet danger" type="button" id="remove">Remove book</button>
+    </form>
+  </section>
+
+  </div>
+  </div>
+
+  <footer class="muted">Books are read by the Qwen model on this Mac. Questions and the text used to answer them are logged in your own Langfuse.</footer>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const COLOURS = ["#1e5a4b", "#7b3b2e", "#2f4a6d", "#6b4a1f", "#5a3a5e", "#3f5426"];
+let books = [], scope = "all";  // scope is "all", "shelf:<name>" or "book:<id>"
+
+function add(parent, tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined) el.textContent = text;
+  parent.append(el);
+  return el;
+}
+async function call(path, options) {
+  let response;
+  try { response = await fetch(path, options); } catch { throw new Error("bookSum is not answering. Check that it is running, then try again."); }
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+function showError(text) { $("library-error").textContent = text || ""; $("library-error").hidden = !text; }
+function pages(unit, first, last) { return unit + " " + first + (last !== first ? "-" + last : ""); }
+
+// ---- Library ----
+async function refresh() {
+  const data = await call("/api/library");
+  books = data.books;
+  const known = ["all", ...books.map(b => "book:" + b.id), ...books.map(b => "shelf:" + b.shelf)];
+  if (!known.includes(scope)) scope = "all";
+  const shelves = new Map();
+  for (const item of [...books, ...data.building]) shelves.set(item.shelf, [...(shelves.get(item.shelf) || []), item]);
+
+  $("shelves").replaceChildren();
+  $("shelf-names").replaceChildren(...[...shelves.keys()].map(name => new Option(name)));
+  if (!shelves.size) add($("shelves"), "p", "muted", "Your shelves are empty. Add your first book to begin.");
+  for (const [name, items] of shelves) {
+    const shelf = add($("shelves"), "div", "shelf");
+    const label = add(shelf, "button", "shelf-name", name + " (" + items.length + ")");
+    label.title = "Ask this shelf";
+    label.setAttribute("aria-pressed", scope === "shelf:" + name);
+    label.onclick = () => choose("shelf:" + name);
+    const row = add(shelf, "div", "books");
+    for (const item of items) {
+      const cover = add(row, "button", "cover");
+      add(cover, "b", "", item.title);
+      if (item.status === "building") {
+        cover.classList.add("building");
+        cover.disabled = true;
+        add(cover, "small", "", item.step + "…");
+      } else {
+        cover.title = item.title;
+        cover.style.background = COLOURS[parseInt(item.id.slice(0, 6), 16) % COLOURS.length];
+        cover.setAttribute("aria-pressed", scope === "book:" + item.id);
+        cover.onclick = () => choose("book:" + item.id);
+        add(cover, "small", "", item.pages + " " + item.unit.toLowerCase() + (item.pages === 1 ? "" : "s"));
+      }
+    }
+  }
+  const group = (label, options) => { const g = document.createElement("optgroup"); g.label = label; g.append(...options); return g; };
+  $("scope").replaceChildren(new Option("All books", "all"),
+    group("One shelf", [...new Set(books.map(b => b.shelf))].map(name => new Option(name, "shelf:" + name))),
+    group("One book", books.map(b => new Option(b.title, "book:" + b.id))));
+  $("scope").value = scope;
+  $("ask").hidden = !books.length;
+  return data.building.length;
+}
+async function choose(next) {
+  scope = next;
+  await refresh();
+  await showBook();
+}
+async function showBook() {
+  const id = scope.startsWith("book:") && scope.slice(5);
+  $("book").hidden = !id;
+  if (!id) return;
+  const book = await call("/api/books/" + id);
+  if (scope !== "book:" + id) return;  // another book was chosen meanwhile
+  $("book-title").textContent = book.title;
+  $("book-meta").textContent = pages(book.unit + "s", 1, book.pages) + " · " + book.chapters.length + " chapters found";
+  $("book-summary").textContent = book.summary;
+  $("chapters").replaceChildren();
+  for (const chapter of book.chapters) {
+    const details = add($("chapters"), "details");
+    add(details, "summary", "", chapter.chapter + " · " + pages(book.unit, chapter.page, chapter.last_page));
+    add(details, "div", "text", chapter.text);
+  }
+  $("move-shelf").value = book.shelf;
+  $("remove").textContent = "Remove book";
+}
+async function watch(id) {
+  try {
+    for (;;) {
+      const book = await call("/api/books/" + id);
+      if (book.status === "failed") throw new Error(book.title + ": " + book.error);
+      if (book.status === "ready") return await choose("book:" + id);
+      await refresh();
+      await new Promise(done => setTimeout(done, 1500));
+    }
+  } catch (err) { await refresh().catch(() => {}); showError(err.message); }
+}
+
+$("scope").onchange = () => choose($("scope").value).catch(err => showError(err.message));
+$("add-open").onclick = () => { $("add").hidden = !$("add").hidden; $("add-open").setAttribute("aria-expanded", !$("add").hidden); };
+$("add").ondragover = e => { e.preventDefault(); $("add").classList.add("over"); };
+$("add").ondragleave = () => $("add").classList.remove("over");
+$("add").ondrop = e => { e.preventDefault(); $("add").classList.remove("over"); if (e.dataTransfer.files.length) $("file").files = e.dataTransfer.files; };
+$("add").onsubmit = async e => {
+  e.preventDefault();
+  showError();
+  const file = $("file").files[0], button = $("add").querySelector("button");
+  button.disabled = true;
+  try {
+    const { id } = await call("/api/books", { method: "POST", body: file, headers: {
+      "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name), "X-Shelf": encodeURIComponent($("shelf").value) } });
+    $("add").reset();
+    $("add-open").click();
+    watch(id);
+  } catch (err) { showError(err.message); } finally { button.disabled = false; }
+};
+$("move").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    await call("/api/books/" + scope.slice(5) + "/shelf", { method: "POST", body: JSON.stringify({ shelf: $("move-shelf").value }) });
+    await refresh();
+  } catch (err) { showError(err.message); }
+};
+$("remove").onclick = async () => {
+  if ($("remove").textContent === "Remove book") { $("remove").textContent = "Click again to remove for good"; return; }
+  try {
+    await call("/api/books/" + scope.slice(5), { method: "DELETE" });
+    await choose("all");
+  } catch (err) { showError(err.message); }
+};
+
+// ---- Questions ----
+$("question").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("ask-form").requestSubmit(); } };
+$("ask-form").onsubmit = async e => {
+  e.preventDefault();
+  const question = $("question").value.trim();
+  if (!question || $("ask-go").disabled) return;
+  $("ask-go").disabled = true;
+  const [kind, ...rest] = scope.split(":"), several = kind !== "book";
+  const box = document.createElement("div");
+  box.className = "qa";
+  add(box, "h3", "", question);
+  add(box, "div", "muted", "From " + $("scope").selectedOptions[0].text);
+  const answer = add(box, "div", "text", "Looking it up…");
+  $("answers").prepend(box);
+  try {
+    const body = { question };
+    if (kind !== "all") body[kind] = rest.join(":");
+    const data = await call("/api/ask", { method: "POST", body: JSON.stringify(body) });
+    answer.textContent = data.answer;
+    if (data.sources.length) {
+      const details = add(box, "details");
+      add(details, "summary", "", "See the text used (" + data.sources.length + ")");
+      for (const s of data.sources) {
+        add(details, "strong", "", [several && s.title, pages(s.unit, s.page, s.last_page), s.chapter, s.kind === "summary" && "summary"].filter(Boolean).join(" · "));
+        add(details, "blockquote", "", s.text);
+      }
+    }
+    $("question").value = "";
+  } catch (err) { answer.textContent = err.message; } finally { $("ask-go").disabled = false; }
+};
+
+refresh().then(async building => {
+  while (building) { await new Promise(done => setTimeout(done, 2000)); building = await refresh(); }  // resume after a page reload
+}).catch(err => showError(err.message));
+</script>
+</body>
+</html>

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How it works · bookSum</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-2-1.6-5-2-9-2v14c4 0 7 .4 9 2 2-1.6 5-2 9-2V4c-4 0-7 .4-9 2zM12 6v14"/></svg>
+    <div><h1>bookSum</h1><p>From your book to an answer, step by step.</p></div>
+    <nav>
+      <a class="button quiet" href="./">Library</a>
+      <a class="button quiet" href="how-it-works.html" aria-current="page">How it works</a>
+      <a class="button quiet" href="architecture.html">Architecture</a>
+      <a class="button quiet" href="data-flow.html">Data flow</a>
+      <a class="button quiet" href="data-models.html">Data models</a>
+      <a class="button quiet" href="api.html">API</a>
+    </nav>
+  </header>
+
+  <section class="card" id="how" aria-labelledby="how-title">
+    <h2 id="how-title">How it works</h2>
+    <p class="muted sub">Two retrieval paths · One query router · One final answer</p>
+
+    <div class="node blue"><b>1. Upload PDF</b><small>User uploads a book</small></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <div class="node blue"><b>2. Document Processing</b><small>Extract text · detect chapters · preserve page boundaries</small></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+
+    <div class="branches">
+    <section class="branch a">
+    <h3>Pipeline A — Summarization</h3>
+    <p>For general questions</p>
+    <div class="node"><b>Chunk the document</b><small>Split text into manageable chunks</small></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <div class="node"><b>Summarize each chunk</b></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <div class="node"><b>Combine summaries</b><small>Chapter summaries → book summary</small></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <div class="node"><b>Generate embeddings</b></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <div class="node green"><b>Vector Database</b><small>Store embeddings + source references</small></div>
+    </section>
+
+    <section class="branch b">
+    <h3>Pipeline B — Page Index</h3>
+    <p>For precise questions</p>
+    <div class="node"><b>Detect document structure</b><small>Chapters and sections</small></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <div class="node"><b>Map pages to chapters</b></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <div class="node"><b>Index paragraphs / text offsets</b></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <div class="node"><b>Build page index</b></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <div class="node amber"><b>Precision Index</b><small>Exact page and passage lookup</small></div>
+    </section>
+    </div>
+
+    <div class="arrow" aria-hidden="true">↓</div>
+    <div class="node purple"><b>3. User Asks a Question</b><small>Ask anything about the uploaded book</small></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <div class="node purple"><b>4. Hybrid Query Router</b><small>Rules first · LLM classifies ambiguous intent</small></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <div class="route-label">
+    <div class="a">General / conceptual question</div>
+    <div class="b">Exact / location-specific question</div>
+    </div>
+    <div class="branches" style="margin-top:8px">
+    <div class="node green"><b>Semantic Search</b><small>Search vector DB → retrieve summaries and supporting original chunks</small></div>
+    <div class="node amber"><b>Precision Search</b><small>Search page index → retrieve exact original passage</small></div>
+    </div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <div class="node blue"><b>5. LLM Answer Generation</b><small>Use retrieved source text · explain · include page references</small></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <div class="node green"><b>Final Answer to User</b></div>
+    <p class="muted note">Important: keep original PDF text and links to source pages. Summaries are useful for retrieval, but the original text remains the source of truth.</p>
+  </section>
+</main>
+</body>
+</html>

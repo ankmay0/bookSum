@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data flow · bookSum</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-2-1.6-5-2-9-2v14c4 0 7 .4 9 2 2-1.6 5-2 9-2V4c-4 0-7 .4-9 2zM12 6v14"/></svg>
+    <div><h1>bookSum</h1><p>What goes in, what comes out, and where it is saved.</p></div>
+    <nav>
+      <a class="button quiet" href="./">Library</a>
+      <a class="button quiet" href="how-it-works.html">How it works</a>
+      <a class="button quiet" href="architecture.html">Architecture</a>
+      <a class="button quiet" href="data-flow.html" aria-current="page">Data flow</a>
+      <a class="button quiet" href="data-models.html">Data models</a>
+      <a class="button quiet" href="api.html">API</a>
+    </nav>
+  </header>
+
+  <section class="card doc">
+    <h2>Adding a book</h2>
+    <p class="muted">Pipelines A and B both start after process_document. The book is listed only when both are done. If a step fails, everything saved for it is removed.</p>
+    <div class="scroll"><table>
+      <tr><th>Step</th><th>Takes</th><th>Makes</th><th>Saved in</th></tr>
+      <tr><td>Upload</td><td>The file, its name and a shelf</td><td>A book id, made from the file's contents</td><td>Memory, as a job</td></tr>
+      <tr><td><code>process_document</code></td><td>The file</td><td>Pages of text and a list of chapters</td><td>-</td></tr>
+      <tr><td>A1 <code>chunk_document</code></td><td>Pages and chapters</td><td>Chunks of up to 60,000 characters, never across chapters</td><td>-</td></tr>
+      <tr><td>A2 <code>summarize_chunks</code></td><td>Chunks</td><td>One summary per chunk, by Qwen. Very short chapters are kept as they are</td><td>-</td></tr>
+      <tr><td>A3 <code>combine_summaries</code></td><td>Chunk summaries</td><td>Chapter summaries, then one book summary</td><td>-</td></tr>
+      <tr><td>A4 <code>store_embeddings</code></td><td>All summaries and the original passages</td><td>Embeddings: numbers that stand for meaning</td><td>SQLite <code>summaries</code>, Chroma</td></tr>
+      <tr><td>B1 <code>detect_structure</code></td><td>Pages</td><td>Sections inside the chapters</td><td>-</td></tr>
+      <tr><td>B2 <code>map_pages</code></td><td>Chapters and sections</td><td>Which chapter and section each part of a page belongs to</td><td>-</td></tr>
+      <tr><td>B3 <code>index_paragraphs</code></td><td>The page map</td><td>Passages of up to 1,000 characters with page and position</td><td>-</td></tr>
+      <tr><td>B4 <code>build_page_index</code></td><td>Passages</td><td>A word index</td><td>SQLite <code>passages</code></td></tr>
+      <tr><td><code>save_book</code></td><td>Title, shelf, page count</td><td>The book appears on its shelf</td><td>SQLite <code>books</code></td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
+    <h2>Asking a question</h2>
+    <p class="muted">Questions and answers are not saved in the library. They are logged in Langfuse.</p>
+    <div class="steps">
+<div class="node blue"><b>Question</b><small>Your words, plus one book, one shelf or all books</small></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+<div class="node purple"><b><code>route_question</code></b><small>Qwen sees the question and the contents list. It returns the route, the chapters named, a page number and corrected key words</small></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <div class="branches">
+<div class="node green"><b><code>semantic_search</code></b><small>General questions: summaries and passages from Chroma, plus word matches from SQLite</small></div>
+<div class="node amber"><b><code>precision_search</code></b><small>Exact questions: the named page, or word matches from SQLite plus close passages from Chroma</small></div>
+    </div>
+    <div class="arrow" aria-hidden="true">↓</div>
+<div class="node blue"><b><code>write_answer</code></b><small>Qwen gets the question, the chapter names and the text found. It writes the answer with page labels</small></div>
+    <div class="arrow" aria-hidden="true">↓</div>
+<div class="node green"><b>Answer</b><small>The answer, the route and every source used</small></div>
+    </div>
+  </section>
+
+  <section class="card doc">
+    <h2>Moving and removing</h2>
+    <div class="scroll"><table>
+      <tr><th>Action</th><th>What changes</th></tr>
+      <tr><td>Move to another shelf</td><td>Only the <code>shelf</code> value in SQLite <code>books</code></td></tr>
+      <tr><td>Remove a book</td><td>Its rows in <code>books</code>, <code>summaries</code> and <code>passages</code>, and its embeddings in Chroma</td></tr>
+      <tr><td>Add the same file again</td><td>Nothing. The same contents give the same id, so it is stored once</td></tr>
+    </table></div>
+  </section>
+</main>
+</body>
+</html>

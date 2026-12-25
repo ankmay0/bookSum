@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API · bookSum</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-2-1.6-5-2-9-2v14c4 0 7 .4 9 2 2-1.6 5-2 9-2V4c-4 0-7 .4-9 2zM12 6v14"/></svg>
+    <div><h1>bookSum</h1><p>The requests bookSum accepts, and what it sends back.</p></div>
+    <nav>
+      <a class="button quiet" href="./">Library</a>
+      <a class="button quiet" href="how-it-works.html">How it works</a>
+      <a class="button quiet" href="architecture.html">Architecture</a>
+      <a class="button quiet" href="data-flow.html">Data flow</a>
+      <a class="button quiet" href="data-models.html">Data models</a>
+      <a class="button quiet" href="api.html" aria-current="page">API</a>
+    </nav>
+  </header>
+
+  <section class="card doc">
+    <h2>API contract</h2>
+    <ul>
+      <li>Replies are JSON in UTF-8.</li>
+      <li>Every error from these requests looks like <code>{"error": "A plain message"}</code>.</li>
+      <li>There is no sign-in or key. Anyone who can open the address can use it.</li>
+      <li><code>{id}</code> is a book id from the library.</li>
+    </ul>
+    <div class="scroll"><table>
+      <tr><th>Request</th><th>Does</th></tr>
+      <tr><td><code>GET /api/library</code></td><td>List all books</td></tr>
+      <tr><td><code>POST /api/books</code></td><td>Add a book</td></tr>
+      <tr><td><code>GET /api/books/{id}</code></td><td>One book, or its progress</td></tr>
+      <tr><td><code>POST /api/books/{id}/shelf</code></td><td>Move a book</td></tr>
+      <tr><td><code>DELETE /api/books/{id}</code></td><td>Remove a book</td></tr>
+      <tr><td><code>POST /api/ask</code></td><td>Ask a question</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
+    <h2><span class="method get">GET</span> <code>/api/library</code></h2>
+    <p>All finished books, sorted by shelf, and the ones being read now.</p>
+    <pre>{
+  "books": [{"id": "17ffe9…", "title": "The 7 Habits", "shelf": "My books", "unit": "Page",
+             "pages": 219, "seconds": 173.3, "added": 1798139682.24}],
+  "building": [{"id": "6c39a6…", "status": "building", "step": "Summarising part 3 of 12",
+                "title": "Another book", "shelf": "My books"}]
+}</pre>
+    <div class="scroll"><table class="status">
+      <tr><th>Status</th><th>When</th></tr>
+      <tr><td>200</td><td>Always</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
+    <h2><span class="method post">POST</span> <code>/api/books</code></h2>
+    <p>Send the file itself as the body. Reading goes on in the background, so ask for the book's progress until it is ready.</p>
+    <div class="scroll"><table>
+      <tr><th>Input</th><th>Where</th><th>Rules</th></tr>
+      <tr><td>File</td><td>Body</td><td>PDF, EPUB, TXT or Markdown, up to 25 MB</td></tr>
+      <tr><td><code>X-Filename</code></td><td>Header</td><td>URL-encoded. The ending decides how the file is read</td></tr>
+      <tr><td><code>X-Shelf</code></td><td>Header</td><td>URL-encoded, optional. Default: My books</td></tr>
+    </table></div>
+    <pre>{"id": "17ffe9036c5de5e7cef84ac98563712f"}</pre>
+    <div class="scroll"><table class="status">
+      <tr><th>Status</th><th>When</th></tr>
+      <tr><td>202</td><td>Accepted. A file already in the library returns its id and stays on its shelf</td></tr>
+      <tr><td>400</td><td>The body is empty</td></tr>
+      <tr><td>411</td><td>The size is missing</td></tr>
+      <tr><td>413</td><td>Over 25 MB</td></tr>
+    </table></div>
+    <p class="muted">An unreadable or unsupported file is still accepted. The reason then appears in the book's progress as <code>failed</code>.</p>
+  </section>
+
+  <section class="card doc">
+    <h2><span class="method get">GET</span> <code>/api/books/{id}</code></h2>
+    <p>The reply depends on <code>status</code>: <code>building</code>, <code>failed</code> or <code>ready</code>.</p>
+    <pre>{"id": "…", "status": "building", "step": "Reading the book", "title": "…", "shelf": "…"}
+
+{"id": "…", "status": "failed", "error": "No readable text found. Scanned PDFs need OCR first.",
+ "step": "…", "title": "…", "shelf": "…"}
+
+{"id": "…", "status": "ready", "title": "…", "shelf": "…", "unit": "Page", "pages": 219,
+ "seconds": 173.3, "added": 1798139682.24, "summary": "…",
+ "chapters": [{"book": "…", "level": "chapter", "chapter": "Part One Paradigms and Principles",
+               "page": 6, "last_page": 35, "text": "…"}]}</pre>
+    <div class="scroll"><table class="status">
+      <tr><th>Status</th><th>When</th></tr>
+      <tr><td>200</td><td>Found, whatever its <code>status</code></td></tr>
+      <tr><td>404</td><td>Not in the library</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
+    <h2><span class="method post">POST</span> <code>/api/books/{id}/shelf</code></h2>
+    <p>A new shelf name makes a new shelf.</p>
+    <pre>{"shelf": "Self-help"}</pre>
+    <p>Reply: <code>{}</code></p>
+    <div class="scroll"><table class="status">
+      <tr><th>Status</th><th>When</th></tr>
+      <tr><td>200</td><td>Moved. An empty name means My books; names are cut at 60 characters</td></tr>
+      <tr><td>400</td><td>The body is empty</td></tr>
+      <tr><td>404</td><td>Not in the library</td></tr>
+      <tr><td>411</td><td>The size is missing</td></tr>
+      <tr><td>413</td><td>The text is too long</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
+    <h2><span class="method delete">DELETE</span> <code>/api/books/{id}</code></h2>
+    <p>Removes the book with its summaries, passages and embeddings. This cannot be undone.</p>
+    <p>Reply: <code>{}</code></p>
+    <div class="scroll"><table class="status">
+      <tr><th>Status</th><th>When</th></tr>
+      <tr><td>200</td><td>Removed</td></tr>
+      <tr><td>404</td><td>Not in the library, or still being read</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
+    <h2><span class="method post">POST</span> <code>/api/ask</code></h2>
+    <p>Answers from one book, one shelf, or all books when neither is given.</p>
+    <div class="scroll"><table>
+      <tr><th>Input</th><th>Where</th><th>Rules</th></tr>
+      <tr><td><code>question</code></td><td>JSON body</td><td>Required, 1 to 2,000 characters</td></tr>
+      <tr><td><code>book</code></td><td>JSON body</td><td>Optional, a book id</td></tr>
+      <tr><td><code>shelf</code></td><td>JSON body</td><td>Optional, a shelf name</td></tr>
+    </table></div>
+    <pre>{"question": "Can you summarise habit 2?", "book": "17ffe9036c5de5e7cef84ac98563712f"}</pre>
+    <p>Reply:</p>
+    <pre>{
+  "answer": "Habit 2, Begin with the End in Mind, … [Page 54-91]",
+  "route": "semantic_search",
+  "sources": [{"kind": "summary", "page": 54, "last_page": 91, "chapter": "Habit 2 …",
+               "text": "…", "title": "The 7 Habits", "unit": "Page"}]
+}</pre>
+    <p class="muted"><code>route</code> is <code>semantic_search</code> or <code>precision_search</code>. <code>kind</code> is <code>summary</code> or <code>original</code>.</p>
+    <div class="scroll"><table class="status">
+      <tr><th>Status</th><th>When</th></tr>
+      <tr><td>200</td><td>Answered. This includes "not in the book"</td></tr>
+      <tr><td>400</td><td>The question is missing or too long, or the body is empty</td></tr>
+      <tr><td>404</td><td>No such book or shelf, or the library is empty</td></tr>
+      <tr><td>411</td><td>The size is missing</td></tr>
+      <tr><td>413</td><td>The text is too long</td></tr>
+      <tr><td>500</td><td>Something went wrong while answering</td></tr>
+      <tr><td>502</td><td>The Qwen model did not answer</td></tr>
+    </table></div>
+  </section>
+</main>
+</body>
+</html>

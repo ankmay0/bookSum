@@ -1,0 +1,8 @@
+# Your books, logs and keys stay on this computer
+data/
+*.log
+*.pid
+.env
+.venv/
+__pycache__/
+.DS_Store

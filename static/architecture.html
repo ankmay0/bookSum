@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture · bookSum</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-2-1.6-5-2-9-2v14c4 0 7 .4 9 2 2-1.6 5-2 9-2V4c-4 0-7 .4-9 2zM12 6v14"/></svg>
+    <div><h1>bookSum</h1><p>The parts of bookSum and how they connect.</p></div>
+    <nav>
+      <a class="button quiet" href="./">Library</a>
+      <a class="button quiet" href="how-it-works.html">How it works</a>
+      <a class="button quiet" href="architecture.html" aria-current="page">Architecture</a>
+      <a class="button quiet" href="data-flow.html">Data flow</a>
+      <a class="button quiet" href="data-models.html">Data models</a>
+      <a class="button quiet" href="api.html">API</a>
+    </nav>
+  </header>
+
+  <section class="card doc">
+    <h2>Architecture</h2>
+    <p class="muted">A request goes down from your browser. The answer comes back up the same way.</p>
+    <h3 class="layer">Your browser</h3>
+    <div class="tiles">
+      <div class="node blue"><b>Web pages</b><small><code>static/</code>: library, questions and these guides</small></div>
+    </div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <h3 class="layer">Web server on the Mac</h3>
+    <div class="tiles">
+      <div class="node blue"><b><code>app.py</code></b><small>Serves the pages, answers the API, reads new books in the background</small></div>
+    </div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <h3 class="layer">Two LangGraph flows</h3>
+    <div class="tiles">
+      <div class="node green"><b><code>build.py</code></b><small>Adding a book: Pipeline A and Pipeline B</small></div>
+      <div class="node purple"><b><code>question.py</code></b><small>Answering: router, search, answer</small></div>
+    </div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <h3 class="layer">Helpers</h3>
+    <div class="tiles">
+      <div class="node "><b><code>books.py</code></b><small>Text, pages and headings from the file</small></div>
+      <div class="node "><b><code>llm.py</code></b><small>One function that asks the model</small></div>
+      <div class="node "><b><code>library.py</code></b><small>Saves and searches the books</small></div>
+      <div class="node "><b><code>tracing.py</code></b><small>Records the build steps</small></div>
+    </div>
+    <div class="arrow" aria-hidden="true">↓</div>
+    <h3 class="layer">Services and storage</h3>
+    <div class="tiles">
+      <div class="node purple"><b>Qwen 3.6</b><small>Local AI model, port 8000</small></div>
+      <div class="node amber"><b>SQLite</b><small><code>data/library.db</code>: books, summaries, exact words</small></div>
+      <div class="node green"><b>Chroma</b><small><code>data/chroma</code>: embeddings, for search by meaning</small></div>
+      <div class="node blue"><b>Langfuse</b><small>Your own server, port 3000: a log of each step</small></div>
+    </div>
+  </section>
+
+  <section class="card doc">
+    <h2>Who uses what</h2>
+    <div class="scroll"><table>
+      <tr><th>File</th><th>Calls</th><th>Why</th></tr>
+      <tr><td><code>app.py</code></td><td><code>build.py</code>, <code>question.py</code>, <code>library.py</code></td><td>Start a build, answer a question, list, move or remove books</td></tr>
+      <tr><td><code>build.py</code></td><td><code>books.py</code>, <code>llm.py</code>, <code>library.py</code>, <code>tracing.py</code></td><td>Read the file, summarise it, save both indexes</td></tr>
+      <tr><td><code>question.py</code></td><td><code>llm.py</code>, <code>library.py</code></td><td>Choose the search, run it, write the answer</td></tr>
+      <tr><td><code>llm.py</code></td><td>Qwen on port 8000</td><td>Every AI call goes through one function, <code>ask()</code></td></tr>
+      <tr><td><code>library.py</code></td><td>SQLite and Chroma</td><td>The only file that touches stored books</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
+    <h2>Good to know</h2>
+    <ul>
+      <li>The books, the AI model and the embeddings are on the Mac. Everything sent to the model, including book text and questions, is also logged in your own Langfuse.</li>
+      <li>There is no sign-in. Anyone who can open the address can read, add and remove books.</li>
+      <li>Without Langfuse keys at start, the app works the same but logs nothing.</li>
+      <li>A book still being read when the app stops is not saved. Add it again.</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
