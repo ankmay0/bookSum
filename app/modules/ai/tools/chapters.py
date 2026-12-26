@@ -26,7 +26,8 @@ def split_chapters(book: BookOut, rows: list[PassageOut]) -> list[ChapterPlan]:
     previous: ChapterPlan | None = None  # the chapter just before, unless it was left out
     for title, found in groupby(rows, key=lambda row: row.chapter):
         group = list(found)
-        if named and (not title or NOT_A_CHAPTER.match(title)):
+        extra = not title or NOT_A_CHAPTER.match(title)
+        if named and extra and size(group) < size(rows) / 2:  # half a book is never just a licence page
             previous = None
         elif size(group) < SHORT and named:
             if previous:

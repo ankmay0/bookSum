@@ -41,6 +41,11 @@ def test_long_chapters_are_cut_by_section_and_plain_books_by_pages():
     assert titles([row("tiny")]) == ["Page 1"]
 
 
+def test_most_of_the_book_is_never_left_out():
+    rows = [row("x" * 9000, 1, "The Project Gutenberg eBook of Sea"), row("x" * 2000, 2, "Project Gutenberg License")]
+    assert titles(rows) == ["The Project Gutenberg eBook of Sea"]
+
+
 def test_condensed_text_of_the_wrong_length_is_tried_again(monkeypatch):
     replies = iter(["Too long\n" + "word " * 200, "Good\n" + "word " * 60])
     model = FakeModel(condense_text=lambda prompt: next(replies))
