@@ -8,7 +8,6 @@ const view = document.getElementById("view");
 const COLOURS = ["#3346C9", "#0F766E", "#B45309", "#9D174D", "#4C1D95", "#1F4E79"];
 const talks = new Map();  // questions and answers of this visit, by what was asked
 let shown = "";           // what the screen was drawn from, so waiting does not redraw it for nothing
-let uploading = null;     // {id} of a book just added, or {error}
 
 // ---- Small helpers ----
 function el(tag, props = {}, ...children) {
@@ -24,14 +23,33 @@ const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
 const pages = (unit, first, last) => unit + " " + first + (last !== first ? "-" + last : "");
 const minutes = words => Math.max(1, Math.round(words / 200));
 
-async function call(path, options) {
+const API = "/api/v1";
+let refreshing = null;  // several requests can wait for the same new token
+async function call(path, options, again = true) {
   let response;
-  try { response = await fetch(path, options); } catch { throw new Error("bookSum is not answering. Check that it is running, then try again."); }
+  try { response = await fetch(API + path, options); } catch { throw new Error("bookSum is not answering. Check that it is running, then try again."); }
+  if (response.status === 401) {
+    refreshing ??= fetch(API + "/auth/refresh", { method: "POST" }).finally(() => { refreshing = null; });
+    if (again && (await refreshing).ok) return call(path, options, false);
+    return signIn();
+  }
+  if (response.status === 204) return null;
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error);
+  if (!response.ok) throw new Error(data.message);
   return data;
 }
-const post = (path, body = {}) => call(path, { method: "POST", body: JSON.stringify(body) });
+function signIn() {
+  sessionStorage.setItem("place", location.hash);  // come back to this screen
+  location.href = API + "/auth/login";
+  return new Promise(() => {});  // the browser is leaving this page
+}
+const send = (method, path, body) => call(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+async function allBooks() {
+  const books = [];
+  let page;
+  do { page = await call("/library?limit=100&offset=" + books.length); books.push(...page.items); } while (page.items.length && books.length < page.total);
+  return books;
+}
 
 function cover(book, big = false) {
   return el("div", { className: big ? "cover big" : "cover", style: { background: COLOURS[parseInt(book.id.slice(0, 6), 16) % COLOURS.length] } },
@@ -43,32 +61,25 @@ function progress(done, total) {
 }
 function makingNote(book) {
   if (!book.making) return null;
-  if (!book.making.error) return el("p", { className: "note" }, badge("Processing", "amber"), " " + book.making.step + ". You can already ask this book.");
-  const again = el("button", { className: "button quiet", onclick: () => post("/api/books/" + book.id + "/cards").then(show) }, "Try again");
+  if (!book.making.error) return el("p", { className: "note" }, badge("Processing", "amber"), " " + book.making.step + "." + (book.status === "ready" ? " You can already ask this book." : ""));
+  const again = el("button", { className: "button quiet", onclick: () => call("/books/" + book.id + "/jobs", { method: "POST" }).then(show) }, "Try again");
   return el("div", { className: "error" }, el("p", {}, book.making.error), again);
 }
 
 // ---- Library ----
 async function libraryScreen() {
-  const data = await call("/api/library");
-  if (uploading?.id) {
-    const job = await call("/api/books/" + uploading.id);
-    if (job.status === "failed") uploading = { error: job.title + ": " + job.error };
-    if (job.status === "ready") uploading = null;
-  }
-  const hour = new Date().getHours(), quote = data.quote, items = [...data.books, ...data.building];
+  const [items, quote] = await Promise.all([allBooks(), call("/quote-of-the-day")]), hour = new Date().getHours();
   const shelves = [...new Set(items.map(item => item.shelf))];
   const form = addForm(shelves);
   const open = () => { form.hidden = !form.hidden; if (!form.hidden) form.scrollIntoView({ block: "nearest" }); };
   return {
-    title: "Library", wide: true, waiting: data.building.length || data.books.some(book => book.making?.step), from: [data, uploading],
+    title: "Library", wide: true, waiting: items.some(book => book.making?.step), from: [items, quote],
     parts: () => [
       el("p", { className: "muted" }, hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"),
       el("div", { className: "row" }, el("h1", { className: "grow" }, "Your library"), el("button", { className: "button", onclick: open }, "+ Add book")),
-      uploading?.error && el("p", { className: "error", role: "alert" }, uploading.error),
       form,
       quote && el("section", { className: "card day" }, el("h2", { className: "label" }, "Quote of the day"), el("blockquote", {}, "“" + quote.text + "”"),
-        link(`#/book/${quote.book}/${quote.number}/source/${quote.place}`, quote.title + " · " + quote.chapter)),
+        link(`#/book/${quote.book_id}/${quote.number}/source/${quote.place}`, quote.title + " · " + quote.chapter)),
       shelves.map(shelf => {
         const inside = items.filter(item => item.shelf === shelf);
         return el("section", {}, el("div", { className: "row shelf" }, el("h2", { className: "grow" }, shelf), el("span", { className: "muted" }, plural(inside.length, "book")),
@@ -79,13 +90,10 @@ async function libraryScreen() {
   };
 }
 function bookRow(book) {
-  if (book.status === "building") {
-    return el("div", { className: "card book" }, cover(book), el("div", {}, el("h3", {}, book.title), el("p", { className: "muted" }, book.step + "…"), badge("Processing", "amber")));
-  }
-  const about = [book.author, book.cards_ready ? plural(book.cards, "reader card") : pages(book.unit + "s", 1, book.pages), book.cards_ready && "~" + book.minutes + " min"];
+  const about = [book.author, book.cards_ready ? plural(book.cards, "reader card") : book.pages > 0 && pages(book.unit + "s", 1, book.pages), book.cards_ready && "~" + book.minutes + " min"];
   return el("a", { className: "card book", href: "#/book/" + book.id }, cover(book), el("div", {},
     el("h3", {}, book.title), el("p", { className: "muted" }, about.filter(Boolean).join(" · ")),
-    book.making?.error ? badge("Cards not finished") : book.making ? [badge("Processing", "amber"), el("p", { className: "muted" }, book.making.step)]
+    book.making?.error ? badge(book.status === "failed" ? "Could not be read" : "Cards not finished") : book.making ? [badge("Processing", "amber"), el("p", { className: "muted" }, book.making.step)]
       : [progress(book.cards_done, book.cards), el("p", { className: "muted" }, book.cards_done + " of " + book.cards + " cards read")]));
 }
 function addForm(shelves) {
@@ -98,8 +106,10 @@ function addForm(shelves) {
     button.disabled = true;
     error.hidden = true;
     try {
-      uploading = await call("/api/books", { method: "POST", body: file.files[0], headers: { "Content-Type": "application/octet-stream",
-        "X-Filename": encodeURIComponent(file.files[0].name), "X-Shelf": encodeURIComponent(shelf.value) } });
+      const body = new FormData();
+      body.append("file", file.files[0]);
+      body.append("shelf", shelf.value);
+      await call("/books", { method: "POST", body });
       form.hidden = true;
       await show();
     } catch (err) { error.textContent = err.message; error.hidden = false; } finally { button.disabled = false; }
@@ -113,9 +123,8 @@ const names = shelves => el("datalist", { id: "shelf-names" }, shelves.map(name 
 
 // ---- One book ----
 async function bookScreen(id) {
-  const book = await call("/api/books/" + id);
-  if (book.status === "building") return { title: book.title, waiting: true, from: book, parts: () => [link("#/", "← Library"), el("h1", {}, book.title), el("p", {}, book.step + "…")] };
-  if (book.status === "failed") throw new Error(book.title + ": " + book.error);
+  const book = await call("/books/" + id);
+  if (book.status !== "ready") return { title: book.title, waiting: book.making?.step, from: book, parts: () => [link("#/", "← Library"), el("h1", {}, book.title), makingNote(book), manage(book)] };
   const { overview, cards } = book, next = cards.find(card => !card.done), done = cards.filter(card => card.done).length;
   return {
     title: book.title, waiting: book.making?.step, from: book,
@@ -142,11 +151,11 @@ async function bookScreen(id) {
 function manage(book) {
   const shelf = el("input", { type: "text", maxLength: 60, required: true, value: book.shelf }), error = el("p", { className: "error", hidden: true });
   const tell = err => { error.textContent = err.message; error.hidden = false; };
-  const move = el("form", { className: "row", onsubmit: event => { event.preventDefault(); post(`/api/books/${book.id}/shelf`, { shelf: shelf.value }).then(() => go("#/")).catch(tell); } },
+  const move = el("form", { className: "row", onsubmit: event => { event.preventDefault(); send("PATCH", "/books/" + book.id, { shelf: shelf.value }).then(() => go("#/")).catch(tell); } },
     el("label", { className: "grow" }, "Shelf", shelf), el("button", { className: "button quiet" }, "Move"));
   const remove = el("button", { className: "button quiet danger", type: "button", onclick: () => {
     if (remove.textContent === "Remove book") remove.textContent = "Click again to remove for good";
-    else call("/api/books/" + book.id, { method: "DELETE" }).then(() => go("#/")).catch(tell);
+    else call("/books/" + book.id, { method: "DELETE" }).then(() => go("#/")).catch(tell);
   } }, "Remove book");
   move.append(remove);
   return el("details", { className: "card" }, el("summary", {}, "Manage book"), move, error);
@@ -154,17 +163,17 @@ function manage(book) {
 
 // ---- One chapter: card, condensed, source, ask ----
 async function chapter(id, number) {
-  const [book, card] = await Promise.all([call("/api/books/" + id), call(`/api/books/${id}/cards/${number}`)]);
+  const [book, card] = await Promise.all([call("/books/" + id), call(`/books/${id}/cards/${number}`)]);
   const here = `#/book/${id}/${number}`, at = book.cards.findIndex(other => other.number === card.number);
   return { book, card, here, next: book.cards[at + 1], place: "Ch. " + number + (book.overview ? " of " + book.cards.length : "") };
 }
 async function cardScreen(id, number) {
   const { book, card, here, next, place } = await chapter(id, number), { diagram, quote, ...text } = card.card;
   const error = el("p", { className: "error", role: "alert", hidden: true });
-  const save = () => post(`/api/books/${id}/cards/${number}`, { done: Boolean(card.done), ticked: card.ticked }).then(() => { error.hidden = true; })
+  const save = () => send("PATCH", `/books/${id}/cards/${number}`, { done: card.done, ticked: card.ticked }).then(() => { error.hidden = true; })
     .catch(err => { error.textContent = err.message; error.hidden = false; });
   const done = el("button", { className: "button quiet", onclick: () => { card.done = !card.done; mark(); save(); } });
-  const mark = () => { done.textContent = card.done ? "✓ Read" : "✓ Mark done"; done.ariaPressed = Boolean(card.done); };
+  const mark = () => { done.textContent = card.done ? "✓ Read" : "✓ Mark done"; done.ariaPressed = card.done; };
   mark();
   return {
     title: card.chapter, from: card,
@@ -190,8 +199,12 @@ async function cardScreen(id, number) {
   };
 }
 const share = card => Math.round(card.condensed_words / card.source_words * 100);
-const figure = (item, unit) => el("figure", {}, el("img", { src: "/api/figures/" + item.id, alt: item.caption || "Figure from the book", loading: "lazy" }),
-  el("figcaption", {}, [item.caption, pages(unit, item.page, item.page)].filter(Boolean).join(" · ")));
+function figure(item, unit) {
+  const src = API + "/figures/" + item.id;
+  // a picture loaded late can find the token expired: get a new one and try once more
+  const image = el("img", { src, alt: item.caption || "Figure from the book", loading: "lazy", onerror: () => { image.onerror = null; call("/auth/me").then(() => { image.src = src + "?again"; }); } });
+  return el("figure", {}, image, el("figcaption", {}, [item.caption, pages(unit, item.page, item.page)].filter(Boolean).join(" · ")));
+}
 
 async function condensedScreen(id, number) {
   const { book, card, here } = await chapter(id, number), left = [...card.figures];
@@ -230,16 +243,16 @@ async function sourceScreen(id, number, range = "1") {
 async function askChapterScreen(id, number) {
   const { card, here } = await chapter(id, number);
   return { title: "Ask " + card.chapter, from: here, parts: () => [link(here, "← Back to card"), el("p", { className: "label" }, "Ask this chapter"), el("h1", {}, card.chapter),
-    talk(here, () => ({ book: id, chapter: card.number }), here + "/source/")] };
+    talk(here, () => ({ book_id: id, chapter: card.number }), here + "/source/")] };
 }
 async function askScreen(scope = "") {
-  const { books } = await call("/api/library"), group = (label, options) => el("optgroup", { label }, options);
+  const books = (await allBooks()).filter(book => book.status === "ready"), group = (label, options) => el("optgroup", { label }, options);
   const option = (text, value) => el("option", { value, selected: value === scope }, text);
   const choice = el("select", { onchange: () => go("#/ask/" + choice.value.replace(/:(.*)/, (_, name) => ":" + encodeURIComponent(name))) }, option("All books", ""),
     group("One shelf", [...new Set(books.map(book => book.shelf))].map(name => option(name, "shelf:" + name))),
     group("One book", books.map(book => option(book.title, "book:" + book.id))));
   return { title: "Ask", from: [scope, books.length], parts: () => [el("h1", {}, "Ask your books"),
-    books.length ? [el("label", {}, "Answer from", choice), talk(scope, () => { const [kind, ...name] = scope.split(":"); return kind ? { [kind]: name.join(":") } : {}; })]
+    books.length ? [el("label", {}, "Answer from", choice), talk(scope, () => { const [kind, ...name] = scope.split(":"); return kind ? { [kind === "book" ? "book_id" : kind]: name.join(":") } : {}; })]
       : el("p", {}, "Add a book first. ", link("#/", "Open the library"))] };
 }
 function talk(key, about, sourceLink) {
@@ -255,7 +268,7 @@ function talk(key, about, sourceLink) {
     const box = el("section", { className: "card" }, el("h2", {}, question), el("p", { className: "muted" }, "Looking it up…"));
     answers.prepend(box);
     try {
-      const data = await post("/api/ask", { question, ...about() });
+      const data = await send("POST", "/ai/questions", { question, ...about() });
       box.lastChild.replaceWith(...reply(data, sourceLink));
       input.value = "";
     } catch (err) { box.lastChild.replaceWith(el("p", { className: "error" }, err.message)); } finally { go.disabled = false; }
@@ -303,5 +316,8 @@ async function show(event) {
   }
   if (found.waiting) timer = setTimeout(show, 3000);
 }
+document.getElementById("sign-out").onclick = () => call("/auth/logout", { method: "POST" }).then(signIn);
 addEventListener("hashchange", show);
+if (sessionStorage.getItem("place") && !location.hash) history.replaceState(null, "", sessionStorage.getItem("place"));
+sessionStorage.removeItem("place");
 show();
