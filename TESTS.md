@@ -6,7 +6,7 @@ Questions tested 24 December 2026, reader cards 26 December 2026, new backend 27
 | --- | --- | --- |
 | Questions about *The 7 Habits* (219-page PDF) | 12 of 20 | 19 or 20 of 20, see case 20 |
 | Questions about *Alice in Wonderland* and across all books | not possible or not tried | 12 of 12 |
-| Automatic code checks (no model) | | 74 of 74, and 63 of 63 with real databases |
+| Automatic code checks (no model) | | 75 of 75, and 64 of 64 with real databases |
 
 A question passes only when the answer has the expected facts and, where it matters, the right page.
 
@@ -100,7 +100,7 @@ The first version of the check let the model describe every problem. It sometime
 | Another reader's book, card, picture or job | "not found" for all |
 | Copy the first library: books, cards and progress | pass |
 | Backup, then remove a book and the whole search index, then restore | pass, all back |
-| Restart the worker while a book is read | the job is picked up again |
+| Restart the worker while a book is read | picked up again by itself after about 4 minutes |
 | Qdrant or storage away for a while | the changes wait and are tried again |
 | Without Langfuse settings | nothing is sent |
 
