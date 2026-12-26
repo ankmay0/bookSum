@@ -134,6 +134,9 @@ class CardTests(unittest.TestCase):
     def test_quote_of_the_day(self):
         quote = library.quote_of_the_day(3)
         self.assertEqual((quote["text"], quote["place"], quote["title"], quote["chapter"]), ("All boats return in the end.", 1, "Boats", "Rain"))
+        library.run("UPDATE cards SET chapter = 'Appendix A' WHERE book = 'boats' AND number = 1")
+        self.addCleanup(library.run, "UPDATE cards SET chapter = 'Rain' WHERE book = 'boats' AND number = 1")
+        self.assertIsNone(library.quote_of_the_day(3))
 
     def test_a_stopped_run_makes_only_the_missing_cards(self):
         library.run("DELETE FROM cards WHERE book = 'boats' AND number = 1")

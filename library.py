@@ -162,7 +162,8 @@ def get_figure(figure: str) -> dict | None:
 
 def quote_of_the_day(day: int) -> dict | None:
     """The next checked quote every day, from all books."""
-    where = "FROM cards c JOIN books b ON b.id = c.book WHERE json_extract(c.card, '$.quote.text') IS NOT NULL"
+    where = ("FROM cards c JOIN books b ON b.id = c.book WHERE json_extract(c.card, '$.quote.text') IS NOT NULL "
+             "AND c.chapter NOT LIKE 'Appendix%'")  # lists in an appendix often say the opposite of the book
     count = run(f"SELECT COUNT(*) AS n {where}")[0]["n"]
     return run("SELECT json_extract(c.card, '$.quote.text') AS text, json_extract(c.card, '$.quote.number') AS place, c.book, c.number, "
                f"c.chapter, b.title {where} ORDER BY b.added, c.number LIMIT 1 OFFSET ?", [day * 7 % count])[0] if count else None
