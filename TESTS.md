@@ -4,7 +4,7 @@ Questions tested 24 December 2026, reader cards 26 December 2026, with Qwen 3.6 
 
 | Check | Before | Now |
 | --- | --- | --- |
-| Questions about *The 7 Habits* (219-page PDF) | 12 of 20 | 20 of 20 live, 19 of 20 in the run before |
+| Questions about *The 7 Habits* (219-page PDF) | 12 of 20 | 19 or 20 of 20, see case 20 |
 | Questions about *Alice in Wonderland* and across all books | not possible or not tried | 12 of 12 |
 | Automatic code checks (no model) | | 60 of 60 |
 

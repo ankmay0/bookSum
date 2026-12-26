@@ -135,6 +135,7 @@ figcaption { margin-top: 6px; color: var(--muted); font-size: .85rem; text-align
 /* Architecture, data flow, data models and API pages */
 .doc h2 { margin-bottom: 6px; overflow-wrap: anywhere; }
 .doc .node, .doc .arrow, .layer { text-align: center; }
+.doc .muted + .node { margin-top: 14px; }
 .layer { margin: 4px 0 8px; font: 650 .82rem var(--sans); color: var(--muted); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 .tiles .node { width: 100%; }
