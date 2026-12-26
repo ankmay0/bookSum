@@ -1,0 +1,31 @@
+# The databases for the integration tests. Nothing is kept: docker compose -f docker/test.yml up -d --wait
+name: booksum-test
+services:
+  postgres:
+    image: postgres:17
+    environment: { POSTGRES_USER: booksum, POSTGRES_PASSWORD: test }
+    ports: ["127.0.0.1:55432:5432"]
+    tmpfs: [/var/lib/postgresql/data]
+    mem_limit: 256m
+    healthcheck: { test: [CMD, pg_isready, -h, 127.0.0.1, -U, booksum], interval: 1s, retries: 60 }
+  qdrant:
+    image: qdrant/qdrant:v1.21.0
+    ports: ["127.0.0.1:56333:6333"]
+    tmpfs: [/qdrant/storage]
+    mem_limit: 256m
+  redis:
+    image: redis:7.4
+    ports: ["127.0.0.1:56379:6379"]
+    mem_limit: 64m
+    healthcheck: { test: [CMD, redis-cli, ping], interval: 1s, retries: 60 }
+  storage:
+    image: chrislusf/seaweedfs:4.59
+    command: server -dir=/data -s3 -master.volumeSizeLimitMB=64
+    environment: { AWS_ACCESS_KEY_ID: test, AWS_SECRET_ACCESS_KEY: test-secret }
+    ports: ["127.0.0.1:58333:8333"]
+    tmpfs: [/data]
+    mem_limit: 256m
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -O /dev/null http://127.0.0.1:8333/healthz"]
+      interval: 1s
+      retries: 60

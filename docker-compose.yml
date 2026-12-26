@@ -1,0 +1,178 @@
+# Everything bookSum needs, except the Qwen model, which runs outside. Settings come from .env (see .env.example).
+name: booksum
+
+x-app: &app
+  image: booksum:2.0.0
+  build: .
+  restart: unless-stopped
+  networks: [private]
+  environment: &app-environment
+    ENVIRONMENT: ${ENVIRONMENT:-local}
+    PUBLIC_URL: ${PUBLIC_URL}
+    DATABASE_URL: postgresql+psycopg://booksum:${BOOKSUM_DB_PASSWORD}@postgres:5432/booksum
+    CACHE_URL: redis://cache:6379/0
+    BROKER_URL: redis://broker:6379/0
+    QDRANT_URL: http://qdrant:6333
+    S3_ENDPOINT: http://storage:8333
+    S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+    S3_SECRET_KEY: ${S3_SECRET_KEY}
+    KEYCLOAK_URL: http://keycloak:8080
+    KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL}
+    KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET}
+    LLM_URL: ${LLM_URL:-http://host.docker.internal:8000/v1/chat/completions}
+    LLM_MODEL: ${LLM_MODEL:-mlx-community/Qwen3.6-35B-A3B-4bit}
+    LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+    LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+    LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
+    OTLP_ENDPOINT: ${OTLP_ENDPOINT:-}
+  logging: &logging
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  app:
+    <<: *app
+    environment: { <<: *app-environment, METRICS_PORT: "9464" }  # for Prometheus, inside the private network only
+    ports: ["127.0.0.1:7861:7861"]
+    mem_limit: 512m
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      cache: { condition: service_healthy }
+      broker: { condition: service_healthy }
+      qdrant: { condition: service_started }
+      storage: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:7861/health/live', timeout=3)"]
+      interval: 30s
+      start_period: 30s
+
+  worker:
+    <<: *app
+    command: celery -A app.workers.celery_app worker --concurrency 2 --max-tasks-per-child 20 --max-memory-per-child 300000 --without-gossip --without-mingle
+    mem_limit: 1g
+    stop_grace_period: 30s
+    depends_on: &after-migration
+      migrate: { condition: service_completed_successfully }
+      broker: { condition: service_healthy }
+      storage: { condition: service_healthy }
+
+  beat:  # exactly one, or every timed task runs twice
+    <<: *app
+    command: celery -A app.workers.celery_app beat --schedule /tmp/beat --pidfile /tmp/beat.pid
+    mem_limit: 256m
+    depends_on: *after-migration
+
+  migrate:  # changes the tables, then stops
+    <<: *app
+    command: alembic upgrade head
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    networks: [private]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      BOOKSUM_DB_PASSWORD: ${BOOKSUM_DB_PASSWORD}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./docker/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    mem_limit: 384m
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+      interval: 5s
+      retries: 20
+    logging: *logging
+
+  qdrant:
+    image: qdrant/qdrant:v1.21.0
+    restart: unless-stopped
+    networks: [private]
+    volumes: [qdrant:/qdrant/storage]
+    mem_limit: 384m
+    logging: *logging
+
+  cache:  # counters and sign-ins in progress; may forget
+    image: redis:7.4
+    command: redis-server --save "" --maxmemory 64mb --maxmemory-policy allkeys-lru
+    restart: unless-stopped
+    networks: [private]
+    mem_limit: 96m
+    healthcheck: &redis-health
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      retries: 20
+    logging: *logging
+
+  broker:  # the queue of background jobs; must never forget
+    image: redis:7.4
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy noeviction
+    restart: unless-stopped
+    networks: [private]
+    volumes: [broker:/data]
+    mem_limit: 192m
+    healthcheck: *redis-health
+    logging: *logging
+
+  storage:  # S3-compatible; leave it out and set S3_* to use AWS S3
+    image: chrislusf/seaweedfs:4.59
+    command: server -dir=/data -s3 -master.volumeSizeLimitMB=1024 -volume.max=20
+    restart: unless-stopped
+    networks: [private]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+    volumes: [storage:/data]
+    mem_limit: 256m
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -O /dev/null http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      retries: 30
+    logging: *logging
+
+  keycloak:
+    image: booksum-keycloak:26.8.4
+    build: docker/keycloak
+    restart: unless-stopped
+    networks: [private]
+    ports: ["127.0.0.1:7870:8080"]
+    environment:
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+      KC_DB_POOL_MAX_SIZE: 10
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_CACHE: local
+      KC_LOG_CONSOLE_OUTPUT: json
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET}
+      PUBLIC_URL: ${PUBLIC_URL}
+      READER_ID: ${READER_ID}
+      READER_NAME: ${READER_NAME}
+      READER_PASSWORD: ${READER_PASSWORD}
+      JAVA_OPTS_KC_HEAP: -Xms64m -Xmx288m
+    mem_limit: 640m
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: [CMD-SHELL, "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 10s
+      retries: 30
+      start_period: 30s
+    logging: *logging
+
+networks:
+  private:
+
+volumes:
+  postgres:
+  qdrant:
+  broker:
+  storage:

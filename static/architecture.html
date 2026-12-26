@@ -29,59 +29,73 @@
     <h3 class="layer">Your browser</h3>
     <div class="tiles">
       <div class="node blue"><b>Web pages</b><small><code>static/</code>: the reader (<code>reader.js</code>) and these guides</small></div>
+      <div class="node amber"><b>Sign-in page</b><small>Keycloak asks for your name and password. bookSum never sees the password</small></div>
     </div>
     <div class="arrow" aria-hidden="true">↓</div>
-    <h3 class="layer">Web server on the Mac</h3>
+    <h3 class="layer">The API, <code>app/main.py</code></h3>
     <div class="tiles">
-      <div class="node blue"><b><code>app.py</code></b><small>Serves the pages, answers the API, reads books and makes cards in the background</small></div>
+      <div class="node blue"><b><code>routers/</code></b><small>One place for every address under <code>/api/v1</code>, plus the health checks</small></div>
+      <div class="node blue"><b><code>core/</code></b><small>Settings, errors, logs, limits and safe headers around every request</small></div>
     </div>
     <div class="arrow" aria-hidden="true">↓</div>
-    <h3 class="layer">Three LangGraph flows</h3>
+    <h3 class="layer">Five modules, <code>app/modules/</code></h3>
     <div class="tiles">
-      <div class="node green"><b><code>build.py</code></b><small>Adding a book: Pipeline A and Pipeline B</small></div>
-      <div class="node amber"><b><code>cards.py</code></b><small>Reader cards: condense, write card, verify, book overview</small></div>
-      <div class="node purple"><b><code>question.py</code></b><small>Answering: router, search or one chapter, answer, check</small></div>
+      <div class="node amber"><b><code>auth</code></b><small>Sign-in, and who may do what</small></div>
+      <div class="node green"><b><code>books</code></b><small>Files, texts, pictures, search and shelves</small></div>
+      <div class="node blue"><b><code>reader</code></b><small>Cards, overviews and your reading progress</small></div>
+      <div class="node amber"><b><code>jobs</code></b><small>What the background work is doing</small></div>
+      <div class="node purple"><b><code>ai</code></b><small>The LangGraph flows: read a book, make its cards, answer a question</small></div>
     </div>
     <div class="arrow" aria-hidden="true">↓</div>
-    <h3 class="layer">Helpers</h3>
+    <h3 class="layer">Background, <code>app/workers/</code></h3>
     <div class="tiles">
-      <div class="node "><b><code>books.py</code></b><small>Text, pages, headings and pictures from the file</small></div>
-      <div class="node "><b><code>verify.py</code></b><small>Quotes must match, statements must be backed by the text</small></div>
-      <div class="node "><b><code>llm.py</code></b><small>One function that asks the model</small></div>
-      <div class="node "><b><code>library.py</code></b><small>Saves and searches the books</small></div>
-      <div class="node "><b><code>tracing.py</code></b><small>Records the build steps</small></div>
+      <div class="node green"><b>Worker</b><small>Reads books and makes cards, up to two jobs at a time</small></div>
+      <div class="node amber"><b>Timetable</b><small>Every minute it updates the search index and looks for jobs that lost their worker</small></div>
     </div>
     <div class="arrow" aria-hidden="true">↓</div>
     <h3 class="layer">Services and storage</h3>
     <div class="tiles">
-      <div class="node purple"><b>Qwen 3.6</b><small>Local AI model, port 8000</small></div>
-      <div class="node amber"><b>SQLite</b><small><code>data/library.db</code>: books, cards, pictures, exact words</small></div>
-      <div class="node green"><b>Chroma</b><small><code>data/chroma</code>: embeddings, for search by meaning</small></div>
-      <div class="node blue"><b>Langfuse</b><small>Your own server, port 3000: a log of each step</small></div>
+      <div class="node blue"><b>PostgreSQL</b><small>The truth: books, texts, cards, progress and jobs. Also the search by words</small></div>
+      <div class="node green"><b>Qdrant</b><small>Embeddings, for the search by meaning. Can always be built again</small></div>
+      <div class="node amber"><b>File storage</b><small>S3-compatible: the original files and the pictures</small></div>
+      <div class="node amber"><b>Redis, twice</b><small>One remembers for a moment (limits, sign-ins), one keeps the queue of jobs</small></div>
+      <div class="node purple"><b>Qwen 3.6</b><small>Local AI model on the Mac, port 8000</small></div>
+      <div class="node blue"><b>Langfuse</b><small>Optional: a log of each AI step</small></div>
     </div>
   </section>
 
   <section class="card doc">
-    <h2>Who uses what</h2>
+    <h2>Inside a module</h2>
+    <p class="muted">A module has only the files it needs.</p>
     <div class="scroll"><table>
-      <tr><th>File</th><th>Calls</th><th>Why</th></tr>
-      <tr><td><code>app.py</code></td><td><code>build.py</code>, <code>cards.py</code>, <code>question.py</code>, <code>library.py</code></td><td>Read a book, make its cards, answer a question, list, move or remove books</td></tr>
-      <tr><td><code>build.py</code></td><td><code>books.py</code>, <code>llm.py</code>, <code>library.py</code>, <code>tracing.py</code></td><td>Read the file, summarise it, save both indexes</td></tr>
-      <tr><td><code>cards.py</code></td><td><code>llm.py</code>, <code>verify.py</code>, <code>library.py</code>, <code>tracing.py</code></td><td>Make the card and the condensed text of each chapter from the saved passages</td></tr>
-      <tr><td><code>question.py</code></td><td><code>llm.py</code>, <code>verify.py</code>, <code>library.py</code></td><td>Choose the search, run it, write the answer, check it</td></tr>
-      <tr><td><code>verify.py</code></td><td><code>llm.py</code></td><td>Compare quotes word for word, ask the model which statements have no support</td></tr>
-      <tr><td><code>llm.py</code></td><td>Qwen on port 8000</td><td>Every AI call goes through one function, <code>ask()</code></td></tr>
-      <tr><td><code>library.py</code></td><td>SQLite and Chroma</td><td>The only file that touches stored books</td></tr>
+      <tr><th>File</th><th>Job</th></tr>
+      <tr><td><code>router.py</code></td><td>Reads the request, calls the service, sends the reply. No decisions here</td></tr>
+      <tr><td><code>schemas.py</code></td><td>The shape of what comes in and goes out</td></tr>
+      <tr><td><code>services.py</code></td><td>The rules. The only file other modules may call</td></tr>
+      <tr><td><code>repository.py</code></td><td>The database queries</td></tr>
+      <tr><td><code>models.py</code></td><td>The tables</td></tr>
+      <tr><td><code>dependencies.py</code></td><td>Puts the parts together</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
+    <h2>Inside the <code>ai</code> module</h2>
+    <div class="scroll"><table>
+      <tr><th>Folder</th><th>What is in it</th></tr>
+      <tr><td><code>graphs/</code></td><td>The three flows, each drawn as steps: <code>build</code>, <code>cards</code> (with <code>chapter</code> for one chapter) and <code>question</code></td></tr>
+      <tr><td><code>nodes/</code></td><td>The steps. Each box of the diagrams is one function</td></tr>
+      <tr><td><code>tools/</code></td><td>The library the steps read and write, the chapter splitter and the quote check</td></tr>
+      <tr><td><code>prompts/</code></td><td>Every text sent to the model</td></tr>
     </table></div>
   </section>
 
   <section class="card doc">
     <h2>Good to know</h2>
     <ul>
-      <li>The books, the AI model and the embeddings are on the Mac. Everything sent to the model, including book text and questions, is also logged in your own Langfuse.</li>
-      <li>There is no sign-in. Anyone who can open the address can read, add and remove books.</li>
-      <li>Without Langfuse keys at start, the app works the same but logs nothing.</li>
-      <li>A book still being read when the app stops is not saved. Add it again. Cards are different: they go on where they stopped at the next start.</li>
+      <li>Every book belongs to one reader. Another reader's book answers "not found".</li>
+      <li>The books, the AI model and the embeddings stay on the Mac. If Langfuse is connected, questions and the text used are logged there. Without all three Langfuse settings nothing is traced or sent.</li>
+      <li>If the app stops while a book is read or cards are made, the work goes on by itself a few minutes after the start.</li>
+      <li>If Qdrant is away for a while, nothing is lost. The changes wait in PostgreSQL and are tried again.</li>
     </ul>
   </section>
 </main>

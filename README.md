@@ -1,90 +1,96 @@
 # bookSum
 
-Get a book's key ideas in short reader cards, open a condensed chapter (about 25%) or the original text where you want more, and ask one chapter, one book, one shelf or all of them. Quotes are checked word for word, and answers cite the source pages. It runs on LangGraph and a local Qwen 3.6 35B model, so the book text stays on the Mac. The Qwen server must be running on port 8000.
+Get a book's key ideas in short reader cards, open a condensed chapter (about 25%) or the original text where you want more, and ask one chapter, one book, one shelf or all of them. Quotes are checked word for word, and answers cite the source pages. It runs on LangGraph and a local Qwen 3.6 35B model, so the book text stays on your computer.
 
 ## Run
 
+You need Docker with 8 GB of memory for its containers, and an OpenAI-compatible model server on port 8000 (`LLM_URL` and `LLM_MODEL` in `.env` change that).
+
 ```sh
-cd ~/Desktop/projects/bookSum
-.venv/bin/python app.py                                  # http://127.0.0.1:7860
-HOST=100.114.221.14 PORT=7860 .venv/bin/python app.py    # reachable on your tailnet only
+scripts/make_env.sh            # once: writes .env with random passwords
+docker compose up -d --build   # prepares the databases, then starts everything
 ```
 
-Open the address, press **+ Add book**, choose a file and a shelf. You can ask the book as soon as it is on the shelf. Its cards appear one by one.
+Open http://localhost:7861 and sign in as `reader`. The password is in `.env`:
 
-Books live in `data/` and stay there after a restart. Back up that folder to back up the library.
+```sh
+grep READER_PASSWORD .env
+```
+
+To use it from your other devices, give both addresses to `make_env.sh`: the one readers open and the one of the sign-in page (port 7870). Both ports listen on this computer only, so put a private network such as Tailscale, or a proxy with HTTPS, in front of them.
 
 ## How it works
 
 ```mermaid
 flowchart TD
-    U[1. Upload] --> D[2. process_document: text, chapters, page boundaries]
-    D --> A1[chunk_document] --> A2[summarize_chunks] --> A3[combine_summaries] --> A4[store_embeddings: Chroma]
-    D --> B1[detect_structure] --> B2[map_pages] --> B3[index_paragraphs] --> B4[build_page_index: SQLite]
-    A4 --> L[(data/: the library)]
-    B4 --> L
-    L --> Q[3. Question to a book, a shelf or all books]
-    Q --> R{4. route_question: Qwen reads the contents list}
-    R -->|general| S[semantic_search]
-    R -->|exact| P[precision_search]
-    S --> W[5. write_answer with page references]
-    P --> W
-    L --> RC[read_chapter: one chapter asked] --> W
-    W --> CA[check_answer: is every sentence backed by the text?]
-    L --> C1[condense: L2, about 25%] --> C2[write_card: L1] --> C3[verify: quotes and statements] --> C4[write_overview] --> L
+    B[Browser] --> A[API: FastAPI]
+    B --> K[Keycloak: sign-in]
+    A --> P[(PostgreSQL: books, cards, jobs)]
+    A --> Q[(Qdrant: search by meaning)]
+    A -->|question| G[LangGraph]
+    A -->|upload| R[Redis queue] --> W[Celery worker] --> G
+    W --> P & Q & S[(S3 storage: files, pictures)]
+    G --> M[Qwen, on your computer]
 ```
 
-- `build.py`: the first LangGraph, boxes 1 and 2 plus both pipelines. Each box is one function.
-- `cards.py`: the second LangGraph. Four chapters at a time: condense, write the card, verify. Then the book in one paragraph.
-- `verify.py`: finds quotes in the book word for word, and asks the model which statements the text does not support.
-- `question.py`: the third LangGraph, boxes 3 to 5.
-- `library.py`: the books on disk. Embeddings in Chroma; shelves, cards, figures, summaries and the word index in SQLite.
-- `books.py`: reads PDF, EPUB, TXT and Markdown into pages and figures, finds headings, cuts passages that know their page.
-- `llm.py`: `ask(prompt, task)` sends one request to the local Qwen server. No tools are offered to the model, because book text is untrusted.
-- `tracing.py`: records the build steps in Langfuse.
-- `app.py`: standard-library server.
-- `static/`: the reader (`index.html` and `reader.js`, one function per screen), the guides (`how-it-works`, `architecture`, `data-flow`, `data-models`, `api`) and their shared look (`style.css`). Update the guides when the code changes.
-- Embeddings are made on this Mac by Chroma's built-in model (79 MB, downloaded once).
-
-| Request | What it does |
+| Folder | What is in it |
 | --- | --- |
-| `GET /api/library` | the books, the ones being read now and the quote of the day |
-| `POST /api/books` | add a file (headers `X-Filename`, `X-Shelf`) |
-| `GET` or `DELETE /api/books/<id>` | summary and chapters, or remove the book |
-| `POST /api/books/<id>/shelf` | `{"shelf": "Work"}` moves it |
-| `GET` or `POST /api/books/<id>/cards/<n>` | one chapter at three depths, or save `{"done": true, "ticked": [0]}` |
-| `POST /api/books/<id>/cards` | make the missing cards |
-| `GET /api/figures/<n>` | a picture from a book |
-| `POST /api/ask` | `{"question": "..."}` plus `book` (id), `book` and `chapter` (card number) or `shelf` (name), or none for all books |
+| `app/modules/` | `auth`, `books`, `reader`, `jobs` and `ai`. Modules call each other only through `services.py` |
+| `app/modules/ai/` | the LangGraph flows (`graphs`), their steps (`nodes`), the texts for the model (`prompts`) |
+| `app/core`, `databases`, `providers`, `workers`, `shared`, `routers` | settings and errors, connections, outside services, background work, common parts, all addresses |
+| `static/` | the reader and the guides |
+| `migrations/`, `docker/`, `scripts/`, `tests/` | database changes, container settings, helpers, checks |
+| `docs/` | decisions, and links to the guides |
+
+The app explains itself in its menu: *How it works*, *Architecture*, *Data flow*, *Data models* and *API*. Update those pages when the code changes. The live API page is at `/api/docs`.
+
+## Work on it
+
+```sh
+uv sync
+uv run ruff check . && uv run ruff format . && uv run mypy
+uv run pytest tests/unit                                  # no containers, no model
+docker compose -f docker/test.yml up -d --wait            # empty test databases
+uv run pytest tests/integration
+uv run python scripts/save_api_contract.py                # after changing the API
+uv run alembic revision --autogenerate -m "what changes"  # after changing a table
+```
+
+Real questions through the real sign-in and model:
+
+```sh
+set -a; . ./.env; set +a
+uv run python scripts/live_check.py http://localhost:7861
+```
+
+Branches are named `feature/…`, `fix/…` or `refactor/…` and reach `main` through a reviewed pull request. Results are in [TESTS.md](TESTS.md).
+
+## Back up and restore
+
+```sh
+scripts/backup.sh                     # writes backups/<time>/
+scripts/restore.sh backups/<time>     # replaces the current library with that copy
+```
+
+Keep a copy of `.env` in another safe place. The search index is not in the backup, because it is built again from the texts.
+
+## Coming from the first version
+
+`scripts/import_library.py` copies the old `library.db` with its cards and progress. Its first lines show the command. The first version did not keep the original files, so for those books:
+
+- there are no pictures until the book is removed and added again
+- adding the file again makes a second copy, because the old version kept only a part of the fingerprint
 
 ## Langfuse
 
-Set these before starting. Without the keys the app works the same and records nothing.
-
-```sh
-export LANGFUSE_PUBLIC_KEY=... LANGFUSE_SECRET_KEY=... LANGFUSE_BASE_URL=http://100.114.221.14:3000
-export LANGFUSE_TRACING_ENVIRONMENT=production
-```
-
-Every question is one `answer-question` trace: `choose-search`, then `semantic-search` or `precision-search`, then `write-answer` and `check-answer`. Every new book is one `build-book` trace and one `make-cards` trace. Questions, answers and the passages used are recorded.
-
-## Test
-
-```sh
-.venv/bin/python -m unittest discover -s tests -t .                 # no model calls
-.venv/bin/python scripts/live_check.py http://100.114.221.14:7860   # real questions through Qwen
-```
-
-The cases and results are in `TESTS.md`.
+Optional. Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL` in `.env`. If one is missing, nothing is traced or sent. With all three, questions, answers and the passages used are recorded there.
 
 ## Limits and shortcuts
 
-- Up to 25 MB per upload and 4 million extracted characters. Scanned image-only PDFs need OCR first; password-protected PDFs and DRM EPUBs are refused with a clear message.
-- DOCX is not supported. Save as PDF or TXT first.
-- The app has no login of its own. Anyone who can open it can add and remove books, so bind it to `127.0.0.1` or a Tailscale address, not a public interface.
-- The same file is stored once. Another edition of the same book counts as another book.
-- One model call per chapter (more for very long ones), so a long book takes a few minutes. A restart while a book is being read means adding it again; its cards go on where they stopped.
-- Page numbers count from the first page of the PDF file, so they can differ from the numbers printed in the book. EPUB answers cite sections and TXT answers cite parts, because those files have no pages.
-- The check of statements is done by the same model, so it can miss a mistake. Quotes are compared by code, not by the model.
-- Figures are pictures inside the PDF or EPUB. Diagrams drawn with lines, and SVG pictures, are not picked up. Books added before the cards existed have no figures until they are removed and added again.
-- Chapters come from PDF bookmarks, or from lines such as "Chapter 3" or "Habit 2". Without either, the book is treated as one piece.
+- Up to 25 MB per upload and 4 million characters. Scanned PDFs need OCR first. Password-protected PDFs and DRM EPUBs are refused with a clear message. DOCX is not supported.
+- Per person: 30 questions a minute, 30 uploads an hour and a daily model limit.
+- One or more model calls per chapter, so a long book takes a few minutes. The work goes on after a restart.
+- Page numbers count from the first page of the PDF file, so they can differ from the printed ones. EPUB answers cite sections and TXT answers cite parts.
+- The check of statements is done by the same model, so it can miss a mistake. Quotes are compared by code.
+- Figures are pictures inside the PDF or EPUB. Diagrams drawn with lines, and SVG pictures, are not picked up.
+- Chapters come from PDF bookmarks, or from lines such as "Chapter 3". Without either, the book is one piece. An EPUB that packs all chapters into one file gets cards for stretches of text, not for its chapters.
