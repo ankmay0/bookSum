@@ -1,12 +1,12 @@
 # bookSum test cases
 
-Questions tested 24 December 2026, reader cards 26 December 2026, with Qwen 3.6 35B on the Mac.
+Questions tested 24 December 2026, reader cards 26 December 2026, new backend 27 December 2026, with Qwen 3.6 35B on the Mac.
 
 | Check | Before | Now |
 | --- | --- | --- |
 | Questions about *The 7 Habits* (219-page PDF) | 12 of 20 | 19 or 20 of 20, see case 20 |
 | Questions about *Alice in Wonderland* and across all books | not possible or not tried | 12 of 12 |
-| Automatic code checks (no model) | | 60 of 60 |
+| Automatic code checks (no model) | | 74 of 74, and 63 of 63 with real databases |
 
 A question passes only when the answer has the expected facts and, where it matters, the right page.
 
@@ -39,6 +39,8 @@ The PDF had a single bookmark with the book's title. The app took it as the only
 | 19 | What is appendix B about? | a Quadrant II day, page 210-219 | fail | pass |
 | 20 | Which habits are about working with other people? | Win-Win, Understand, Synergize by name | pass | **varies** |
 
+On the new backend, 27 December 2026, all 32 were asked at once with seven books on the shelves: 29 passed. Case 20 missed as described below. Cases 24 and 31 missed because the answer left something out, and passed on repeats (24: 2 of 3, 31: 2 of 2).
+
 Case 20 says "Habits 4, 5 and 6", which is right, but sometimes leaves out their names, and then the check fails. Asking "list all 7 habits" gives the names.
 
 ## Questions: Alice in Wonderland and all books
@@ -62,7 +64,7 @@ Cases 15 to 20, 26 to 28 and 32 were written after the main fixes, to check ques
 
 ## Reader cards
 
-Tested with *Flatland*, a public-domain EPUB with 23 chapters and 11 drawings.
+Tested on the first version with *Flatland*, a public-domain EPUB with 23 chapters and 11 drawings. The prompts and checks have not changed since.
 
 | Check | Result |
 | --- | --- |
@@ -90,12 +92,24 @@ The first version of the check let the model describe every problem. It sometime
 | Phone width (390 px) | pass, nothing cut off |
 | Restart the app | pass, books are still there |
 
+## The new backend
+
+| Check | Result |
+| --- | --- |
+| Sign-in through the real Keycloak page | pass |
+| Another reader's book, card, picture or job | "not found" for all |
+| Copy the first library: books, cards and progress | pass |
+| Backup, then remove a book and the whole search index, then restore | pass, all back |
+| Restart the worker while a book is read | the job is picked up again |
+| Qdrant or storage away for a while | the changes wait and are tried again |
+| Without Langfuse settings | nothing is sent |
+
 ## Run them again
 
 ```sh
-cd ~/Desktop/projects/bookSum
-.venv/bin/python -m unittest discover -s tests -t .
-.venv/bin/python scripts/live_check.py http://100.114.221.14:7860 -v
+uv run pytest tests/unit
+docker compose -f docker/test.yml up -d --wait && uv run pytest tests/integration
+set -a; . ./.env; set +a; uv run python scripts/live_check.py http://localhost:7861 -v
 ```
 
-The second command uses the books on the shelves. *Alice* was a test book and is not in the library, so its cases and the "all books" ones are skipped until you add it with "alice" in the file name. The model can word an answer differently from run to run, so read a failed answer before calling it wrong.
+The last command uses the books on the shelves and skips the cases of a book that is not there. *Alice* counts when "alice" is in its file name. The model can word an answer differently from run to run, so read a failed answer before calling it wrong.

@@ -21,128 +21,154 @@
 </header>
 <main class="guide">
   <h1>API</h1>
-  <p class="muted">The requests bookSum accepts, and what it sends back.</p>
+  <p class="muted">The requests bookSum accepts, and what it sends back. You can try them on the <a href="/api/docs">live page</a>.</p>
 
   <section class="card doc">
     <h2>API contract</h2>
     <ul>
-      <li>Replies are JSON in UTF-8, except figures.</li>
-      <li>Every error from these requests looks like <code>{"error": "A plain message"}</code>.</li>
-      <li>There is no sign-in or key. Anyone who can open the address can use it.</li>
-      <li><code>{id}</code> is a book id from the library.</li>
+      <li>Every address starts with <code>/api/v1</code>. Replies are JSON in UTF-8, except figures.</li>
+      <li>You must be signed in. The browser uses safe cookies, a program sends <code>Authorization: Bearer …</code> with a Keycloak token.</li>
+      <li>Every error looks like <code>{"code": "not_found", "message": "A plain message", "request_id": "…"}</code>. The <code>request_id</code> finds the request in the logs.</li>
+      <li>Lists take <code>limit</code> (1 to 200, default 50) and <code>offset</code>, and reply <code>{"items": […], "total": 6, "limit": 50, "offset": 0}</code>.</li>
+      <li>Sending the same request twice does no harm: the same file stays one book, and a book never has two jobs at once.</li>
+      <li><code>{id}</code> is a book id. A book of another reader answers 404.</li>
     </ul>
     <div class="scroll"><table>
       <tr><th>Request</th><th>Does</th></tr>
-      <tr><td><code>GET /api/library</code></td><td>List all books</td></tr>
-      <tr><td><code>POST /api/books</code></td><td>Add a book</td></tr>
-      <tr><td><code>GET /api/books/{id}</code></td><td>One book, or its progress</td></tr>
-      <tr><td><code>POST /api/books/{id}/shelf</code></td><td>Move a book</td></tr>
-      <tr><td><code>DELETE /api/books/{id}</code></td><td>Remove a book</td></tr>
-      <tr><td><code>GET /api/books/{id}/cards/{number}</code></td><td>One chapter: card, condensed, original</td></tr>
-      <tr><td><code>POST /api/books/{id}/cards/{number}</code></td><td>Save reading progress</td></tr>
-      <tr><td><code>POST /api/books/{id}/cards</code></td><td>Make the missing cards</td></tr>
-      <tr><td><code>GET /api/figures/{figure}</code></td><td>One picture from a book</td></tr>
-      <tr><td><code>POST /api/ask</code></td><td>Ask a question</td></tr>
+      <tr><td><code>GET /library</code></td><td>List your books with their progress</td></tr>
+      <tr><td><code>GET /quote-of-the-day</code></td><td>A checked quote from your cards</td></tr>
+      <tr><td><code>POST /books</code></td><td>Add a book</td></tr>
+      <tr><td><code>GET /books/{id}</code></td><td>One book: overview, cards and summaries</td></tr>
+      <tr><td><code>PATCH /books/{id}</code></td><td>Move a book</td></tr>
+      <tr><td><code>DELETE /books/{id}</code></td><td>Remove a book</td></tr>
+      <tr><td><code>POST /books/{id}/jobs</code></td><td>Try again after a failure</td></tr>
+      <tr><td><code>GET /jobs/{job}</code></td><td>How far a job is</td></tr>
+      <tr><td><code>GET /books/{id}/cards/{number}</code></td><td>One chapter: card, condensed, original</td></tr>
+      <tr><td><code>PATCH /books/{id}/cards/{number}</code></td><td>Save reading progress</td></tr>
+      <tr><td><code>GET /figures/{figure}</code></td><td>One picture from a book</td></tr>
+      <tr><td><code>POST /ai/questions</code></td><td>Ask a question</td></tr>
+      <tr><td><code>GET /outbox-events</code></td><td>Failed search-index updates (administrators)</td></tr>
+      <tr><td><code>POST /outbox-events/{event}/retry</code></td><td>Try one again (administrators)</td></tr>
     </table></div>
   </section>
 
   <section class="card doc">
-    <h2><span class="method get">GET</span> <code>/api/library</code></h2>
-    <p>All finished books, sorted by shelf, the ones being read now, and the quote of the day.</p>
-    <pre>{
-  "books": [{"id": "17ffe9…", "title": "The 7 Habits", "shelf": "My books", "unit": "Page",
-             "pages": 219, "seconds": 173.3, "added": 1798139682.24, "author": "Stephen R. Covey",
-             "cards": 11, "cards_done": 2, "minutes": 14, "cards_ready": 1, "making": null}],
-  "building": [{"id": "6c39a6…", "status": "building", "step": "Summarising part 3 of 12",
-                "title": "Another book", "shelf": "My books"}],
-  "quote": {"text": "…", "place": 4, "book": "17ffe9…", "number": 3, "chapter": "Habit 2 …", "title": "…"}
-}</pre>
-    <p class="muted"><code>making</code> is <code>{"step": "3 of 11 cards ready"}</code> while cards are made, <code>{"error": "…"}</code> after a failure, else <code>null</code>. <code>quote</code> is <code>null</code> until a card has one.</p>
+    <h2>Errors any request can give</h2>
     <div class="scroll"><table class="status">
       <tr><th>Status</th><th>When</th></tr>
-      <tr><td>200</td><td>Always</td></tr>
+      <tr><td>401</td><td>Not signed in, or the sign-in is over</td></tr>
+      <tr><td>403</td><td>Not allowed, or a change sent from another website</td></tr>
+      <tr><td>422</td><td>The input is not valid, or larger than 25 MB</td></tr>
+      <tr><td>429</td><td>Too many in a short time: 30 questions a minute, 30 uploads an hour, 20 sign-ins a minute, or the daily model limit</td></tr>
+      <tr><td>500</td><td>A fault in bookSum</td></tr>
+      <tr><td>503</td><td>A database is away</td></tr>
     </table></div>
   </section>
 
   <section class="card doc">
-    <h2><span class="method post">POST</span> <code>/api/books</code></h2>
-    <p>Send the file itself as the body. Reading goes on in the background, so ask for the book's progress until it is ready.</p>
+    <h2><span class="method get">GET</span> <code>/library</code></h2>
+    <p>Your books, shelf by shelf.</p>
+    <pre>{"items": [{"id": "17ff…", "title": "The 7 Habits", "shelf": "My books", "unit": "Page", "pages": 219,
+            "status": "ready", "making": null, "author": "Stephen R. Covey",
+            "cards_ready": true, "cards": 11, "cards_done": 2, "minutes": 14}],
+ "total": 6, "limit": 50, "offset": 0}</pre>
+    <p class="muted"><code>status</code> is <code>building</code>, <code>ready</code> or <code>failed</code>. <code>making</code> has a <code>step</code> while work goes on, an <code>error</code> after a failure, else it is <code>null</code>.</p>
+  </section>
+
+  <section class="card doc">
+    <h2><span class="method get">GET</span> <code>/quote-of-the-day</code></h2>
+    <pre>{"text": "…", "place": 4, "book_id": "17ff…", "number": 3, "chapter": "Habit 2 …", "title": "…"}</pre>
+    <p class="muted"><code>null</code> until a card has a quote.</p>
+  </section>
+
+  <section class="card doc">
+    <h2><span class="method post">POST</span> <code>/books</code></h2>
+    <p>Send a form. The reply comes at once, the reading goes on in the background.</p>
     <div class="scroll"><table>
-      <tr><th>Input</th><th>Where</th><th>Rules</th></tr>
-      <tr><td>File</td><td>Body</td><td>PDF, EPUB, TXT or Markdown, up to 25 MB</td></tr>
-      <tr><td><code>X-Filename</code></td><td>Header</td><td>URL-encoded. The ending decides how the file is read</td></tr>
-      <tr><td><code>X-Shelf</code></td><td>Header</td><td>URL-encoded, optional. Default: My books</td></tr>
+      <tr><th>Field</th><th>Rules</th></tr>
+      <tr><td><code>file</code></td><td>PDF, EPUB, TXT or Markdown, up to 25 MB</td></tr>
+      <tr><td><code>shelf</code></td><td>Optional, up to 60 characters. Default: My books</td></tr>
     </table></div>
-    <pre>{"id": "17ffe9036c5de5e7cef84ac98563712f"}</pre>
+    <pre>{"book_id": "9c1f…", "job_id": "44ab…", "status_url": "/api/v1/jobs/44ab…"}</pre>
     <div class="scroll"><table class="status">
       <tr><th>Status</th><th>When</th></tr>
-      <tr><td>202</td><td>Accepted. A file already in the library returns its id and stays on its shelf</td></tr>
-      <tr><td>400</td><td>The body is empty</td></tr>
-      <tr><td>411</td><td>The size is missing</td></tr>
-      <tr><td>413</td><td>Over 25 MB</td></tr>
+      <tr><td>202</td><td>Accepted. For a file you already have, its existing book</td></tr>
+      <tr><td>422</td><td>Empty, too large, an unsupported type, or not really that type</td></tr>
     </table></div>
-    <p class="muted">An unreadable or unsupported file is still accepted. The reason then appears in the book's progress as <code>failed</code>.</p>
+    <p class="muted">A file that turns out to have no readable text gives a <code>failed</code> job with the reason.</p>
   </section>
 
   <section class="card doc">
-    <h2><span class="method get">GET</span> <code>/api/books/{id}</code></h2>
-    <p>The reply depends on <code>status</code>: <code>building</code>, <code>failed</code> or <code>ready</code>.</p>
-    <pre>{"id": "…", "status": "building", "step": "Reading the book", "title": "…", "shelf": "…"}
+    <h2><span class="method get">GET</span> <code>/jobs/{job}</code></h2>
+    <pre>{"id": "44ab…", "owner_id": "…", "book_id": "9c1f…", "kind": "build", "status": "running",
+ "step": "Summarising part 3 of 12", "error": null, "created_at": "…", "updated_at": "…"}</pre>
+    <p class="muted"><code>status</code> is <code>queued</code>, <code>running</code>, <code>done</code> or <code>failed</code>. After <code>build</code> comes a second job, <code>cards</code>.</p>
+    <div class="scroll"><table class="status">
+      <tr><th>Status</th><th>When</th></tr>
+      <tr><td>200</td><td>Found</td></tr>
+      <tr><td>404</td><td>No such job</td></tr>
+    </table></div>
+  </section>
 
-{"id": "…", "status": "failed", "error": "No readable text found. Scanned PDFs need OCR first.",
- "step": "…", "title": "…", "shelf": "…"}
-
-{"id": "…", "status": "ready", "title": "…", "shelf": "…", "unit": "Page", "pages": 219,
- "seconds": 173.3, "added": 1798139682.24, "summary": "…",
- "overview": {"author": "…", "paragraph": "…", "ideas": ["…"]}, "making": null,
- "cards": [{"number": 1, "chapter": "…", "page": 6, "last_page": 35, "done": 1, "minutes": 1}],
- "chapters": [{"book": "…", "level": "chapter", "chapter": "Part One Paradigms and Principles",
-               "page": 6, "last_page": 35, "text": "…"}]}</pre>
+  <section class="card doc">
+    <h2><span class="method get">GET</span> <code>/books/{id}</code></h2>
+    <pre>{"id": "…", "title": "…", "shelf": "…", "unit": "Page", "pages": 219, "status": "ready", "making": null,
+ "summary": "…", "chapters": [{"chapter": "Part One …", "page": 6, "last_page": 35, "text": "…"}],
+ "overview": {"author": "…", "paragraph": "…", "ideas": ["…"]},
+ "cards": [{"number": 1, "chapter": "…", "page": 6, "last_page": 35, "minutes": 1, "done": true}]}</pre>
     <div class="scroll"><table class="status">
       <tr><th>Status</th><th>When</th></tr>
       <tr><td>200</td><td>Found, whatever its <code>status</code></td></tr>
-      <tr><td>404</td><td>Not in the library</td></tr>
+      <tr><td>404</td><td>Not in your library</td></tr>
     </table></div>
   </section>
 
   <section class="card doc">
-    <h2><span class="method post">POST</span> <code>/api/books/{id}/shelf</code></h2>
+    <h2><span class="method post">PATCH</span> <code>/books/{id}</code></h2>
     <p>A new shelf name makes a new shelf.</p>
     <pre>{"shelf": "Self-help"}</pre>
-    <p>Reply: <code>{}</code></p>
     <div class="scroll"><table class="status">
       <tr><th>Status</th><th>When</th></tr>
-      <tr><td>200</td><td>Moved. An empty name means My books; names are cut at 60 characters</td></tr>
-      <tr><td>400</td><td>The body is empty</td></tr>
-      <tr><td>404</td><td>Not in the library</td></tr>
-      <tr><td>411</td><td>The size is missing</td></tr>
-      <tr><td>413</td><td>The text is too long</td></tr>
+      <tr><td>200</td><td>Moved. The reply is the book</td></tr>
+      <tr><td>404</td><td>Not in your library</td></tr>
+      <tr><td>422</td><td>The name is empty or over 60 characters</td></tr>
     </table></div>
   </section>
 
   <section class="card doc">
-    <h2><span class="method delete">DELETE</span> <code>/api/books/{id}</code></h2>
-    <p>Removes the book with everything made from it. This cannot be undone.</p>
-    <p>Reply: <code>{}</code></p>
+    <h2><span class="method delete">DELETE</span> <code>/books/{id}</code></h2>
+    <p>Removes the book with everything made from it, also while it is being read. This cannot be undone.</p>
     <div class="scroll"><table class="status">
       <tr><th>Status</th><th>When</th></tr>
-      <tr><td>200</td><td>Removed</td></tr>
-      <tr><td>404</td><td>Not in the library, or still being read</td></tr>
+      <tr><td>204</td><td>Removed</td></tr>
+      <tr><td>404</td><td>Not in your library</td></tr>
     </table></div>
   </section>
 
   <section class="card doc">
-    <h2><span class="method get">GET</span> <code>/api/books/{id}/cards/{number}</code></h2>
+    <h2><span class="method post">POST</span> <code>/books/{id}/jobs</code></h2>
+    <p>Goes on after a failure. Finished cards stay.</p>
+    <pre>{"book_id": "9c1f…", "job_id": "44ab…", "status_url": "/api/v1/jobs/44ab…"}</pre>
+    <div class="scroll"><table class="status">
+      <tr><th>Status</th><th>When</th></tr>
+      <tr><td>202</td><td>Started, or already busy</td></tr>
+      <tr><td>404</td><td>Not in your library</td></tr>
+      <tr><td>409</td><td>Started by another click at the same moment</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
+    <h2><span class="method get">GET</span> <code>/books/{id}/cards/{number}</code></h2>
     <p>One chapter at three depths: the reader card, the condensed text and the original passages. §1 is the first item of <code>source</code>.</p>
-    <pre>{"book": "…", "number": 3, "chapter": "Habit 2 …", "page": 54, "last_page": 91, "minutes": 1,
+    <pre>{"book_id": "…", "number": 3, "chapter": "Habit 2 …", "page": 54, "last_page": 91, "minutes": 1,
  "card": {"one_line": "…", "ideas": ["…"], "quote": {"text": "…", "number": 4, "page": 55},
           "diagram": {"title": "…", "kind": "grid", "items": [{"label": "…", "detail": "…"}]},
           "actions": ["…", "…"], "question": "…", "answer": "…"},
  "condensed": [{"heading": "…", "text": "…", "first": 1, "last": 7}],
- "figures": [{"id": 12, "caption": "…", "page": 60, "number": 5}],
- "source": [{"page": 54, "text": "…"}],
- "card_words": 210, "condensed_words": 4600, "source_words": 18700, "done": 0, "ticked": []}</pre>
-    <p class="muted"><code>quote</code>, <code>diagram</code> and <code>question</code> are <code>null</code> when nothing passed the check. <code>kind</code> is <code>grid</code> or <code>steps</code>. <code>first_row</code> and <code>last_row</code> are also sent, for internal use.</p>
+ "figures": [{"id": "…", "caption": "…", "page": 60, "number": 5}],
+ "source": [{"page": 54, "text": "…"}], "first_position": 210, "last_position": 389,
+ "card_words": 210, "condensed_words": 4600, "source_words": 18700, "done": false, "ticked": []}</pre>
+    <p class="muted"><code>quote</code>, <code>diagram</code> and <code>question</code> are <code>null</code> when nothing passed the check. <code>kind</code> is <code>grid</code> or <code>steps</code>.</p>
     <div class="scroll"><table class="status">
       <tr><th>Status</th><th>When</th></tr>
       <tr><td>200</td><td>Ready</td></tr>
@@ -151,37 +177,19 @@
   </section>
 
   <section class="card doc">
-    <h2><span class="method post">POST</span> <code>/api/books/{id}/cards/{number}</code></h2>
-    <p>Saves reading progress. <code>ticked</code> lists the actions done, counted from 0.</p>
+    <h2><span class="method post">PATCH</span> <code>/books/{id}/cards/{number}</code></h2>
+    <p>Saves reading progress. <code>ticked</code> lists the actions done, 0 and 1.</p>
     <pre>{"done": true, "ticked": [0]}</pre>
-    <p>Reply: <code>{}</code></p>
     <div class="scroll"><table class="status">
       <tr><th>Status</th><th>When</th></tr>
-      <tr><td>200</td><td>Saved</td></tr>
-      <tr><td>400</td><td>The body is empty</td></tr>
+      <tr><td>204</td><td>Saved</td></tr>
       <tr><td>404</td><td>No such book or card</td></tr>
-      <tr><td>411</td><td>The size is missing</td></tr>
-      <tr><td>413</td><td>The text is too long</td></tr>
     </table></div>
   </section>
 
   <section class="card doc">
-    <h2><span class="method post">POST</span> <code>/api/books/{id}/cards</code></h2>
-    <p>Makes the missing cards, for example after a failure. Finished cards stay. Send <code>{}</code> as the body.</p>
-    <p>Reply: <code>{}</code></p>
-    <div class="scroll"><table class="status">
-      <tr><th>Status</th><th>When</th></tr>
-      <tr><td>202</td><td>Started, or already busy</td></tr>
-      <tr><td>400</td><td>The body is empty</td></tr>
-      <tr><td>404</td><td>Not in the library</td></tr>
-      <tr><td>411</td><td>The size is missing</td></tr>
-      <tr><td>413</td><td>The text is too long</td></tr>
-    </table></div>
-  </section>
-
-  <section class="card doc">
-    <h2><span class="method get">GET</span> <code>/api/figures/{figure}</code></h2>
-    <p>One picture from a book, as PNG, JPEG, GIF or WebP instead of JSON.</p>
+    <h2><span class="method get">GET</span> <code>/figures/{figure}</code></h2>
+    <p>One picture from one of your books, as PNG, JPEG, GIF or WebP.</p>
     <div class="scroll"><table class="status">
       <tr><th>Status</th><th>When</th></tr>
       <tr><td>200</td><td>Found</td></tr>
@@ -190,34 +198,37 @@
   </section>
 
   <section class="card doc">
-    <h2><span class="method post">POST</span> <code>/api/ask</code></h2>
-    <p>Answers from one chapter, one book, one shelf, or all books when none is given.</p>
+    <h2><span class="method post">POST</span> <code>/ai/questions</code></h2>
+    <p>Answers from one chapter, one book, one shelf, or all your books when none is given.</p>
     <div class="scroll"><table>
-      <tr><th>Input</th><th>Where</th><th>Rules</th></tr>
-      <tr><td><code>question</code></td><td>JSON body</td><td>Required, 1 to 2,000 characters</td></tr>
-      <tr><td><code>book</code></td><td>JSON body</td><td>Optional, a book id</td></tr>
-      <tr><td><code>chapter</code></td><td>JSON body</td><td>Optional, a card number. Needs <code>book</code></td></tr>
-      <tr><td><code>shelf</code></td><td>JSON body</td><td>Optional, a shelf name</td></tr>
+      <tr><th>Input</th><th>Rules</th></tr>
+      <tr><td><code>question</code></td><td>Required, 1 to 2,000 characters</td></tr>
+      <tr><td><code>book_id</code></td><td>Optional, a book id</td></tr>
+      <tr><td><code>chapter</code></td><td>Optional, a card number. Needs <code>book_id</code></td></tr>
+      <tr><td><code>shelf</code></td><td>Optional, a shelf name</td></tr>
     </table></div>
-    <pre>{"question": "Can you summarise habit 2?", "book": "17ffe9036c5de5e7cef84ac98563712f"}</pre>
-    <p>Reply:</p>
-    <pre>{
-  "answer": "Habit 2, Begin with the End in Mind, … [Page 54-91]",
-  "route": "semantic_search",
-  "doubts": [],
-  "sources": [{"kind": "summary", "page": 54, "last_page": 91, "chapter": "Habit 2 …",
-               "text": "…", "number": null, "title": "The 7 Habits", "unit": "Page"}]
-}</pre>
-    <p class="muted"><code>doubts</code> lists sentences the text found does not back up, or is <code>null</code> when the check did not run. <code>route</code> is <code>semantic_search</code>, <code>precision_search</code> or <code>read_chapter</code>. <code>number</code> is the § in one chapter. <code>kind</code> is <code>summary</code> or <code>original</code>.</p>
+    <pre>{"answer": "…", "route": "semantic_search", "doubts": [],
+ "sources": [{"kind": "original", "book_id": "…", "title": "…", "unit": "Page", "chapter": "…",
+              "page": 55, "last_page": 55, "number": null, "text": "…"}]}</pre>
+    <p class="muted"><code>route</code> is <code>semantic_search</code>, <code>precision_search</code> or <code>read_chapter</code>. <code>doubts</code> lists sentences the text does not back up, or is <code>null</code> when the check did not run.</p>
     <div class="scroll"><table class="status">
       <tr><th>Status</th><th>When</th></tr>
-      <tr><td>200</td><td>Answered. This includes "not in the book"</td></tr>
-      <tr><td>400</td><td>The question is missing or too long, or the body is empty</td></tr>
-      <tr><td>404</td><td>No such book, shelf or card, or the library is empty</td></tr>
-      <tr><td>411</td><td>The size is missing</td></tr>
-      <tr><td>413</td><td>The text is too long</td></tr>
-      <tr><td>500</td><td>Something went wrong while answering</td></tr>
-      <tr><td>502</td><td>The Qwen model did not answer</td></tr>
+      <tr><td>200</td><td>Answered</td></tr>
+      <tr><td>404</td><td>No such book, card or shelf</td></tr>
+      <tr><td>502</td><td>The model gave no usable answer</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
+    <h2>Sign-in and health</h2>
+    <div class="scroll"><table>
+      <tr><th>Request</th><th>Does</th></tr>
+      <tr><td><code>GET /api/v1/auth/login</code></td><td>Opens the Keycloak sign-in page, which sends you back through <code>/auth/callback</code></td></tr>
+      <tr><td><code>POST /api/v1/auth/refresh</code></td><td>A new five-minute token while the sign-in lasts</td></tr>
+      <tr><td><code>POST /api/v1/auth/logout</code></td><td>Ends the sign-in</td></tr>
+      <tr><td><code>GET /api/v1/auth/me</code></td><td>Who is signed in</td></tr>
+      <tr><td><code>GET /health/live</code></td><td>The app runs. No sign-in needed</td></tr>
+      <tr><td><code>GET /health/ready</code></td><td>The databases answer too, else 503. No sign-in needed</td></tr>
     </table></div>
   </section>
 </main>
