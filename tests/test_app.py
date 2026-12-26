@@ -20,9 +20,12 @@ class ServerTests(unittest.TestCase):
         cls.port = cls.httpd.server_address[1]
         cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
         cls.thread.start()
+        cls.no_cards = patch.object(app, "start_cards")  # test_cards.py covers the cards
+        cls.no_cards.start()
 
     @classmethod
     def tearDownClass(cls):
+        cls.no_cards.stop()
         cls.httpd.shutdown()
         cls.httpd.server_close()
 
@@ -70,6 +73,7 @@ class ServerTests(unittest.TestCase):
             self.assertIn("Unsupported file type", self.wait_for_book("book.docx", b"hello")[1]["error"])
             self.assertIn("No readable text", self.wait_for_book("book.txt", b"   ")[1]["error"])
 
+    @patch.object(question, "unsupported", lambda source, claims: set())
     @patch.object(build, "ask", return_value="A good book about lighthouses.")
     @patch.object(question, "ask")
     def test_upload_ask_move_and_delete(self, answered, summarized):
@@ -85,6 +89,7 @@ class ServerTests(unittest.TestCase):
             status, body = self.ask(question="Where is the ledger mentioned?", **scope)
             reply = json.loads(body)
             self.assertEqual((status, reply["route"]), (200, "precision_search"))
+            self.assertEqual(reply["doubts"], [])
             self.assertEqual((reply["sources"][0]["title"], reply["sources"][0]["text"]), ("my book", text.decode()))
         self.assertEqual(self.ask(question=" ")[0], 400)
         self.assertEqual(self.request("POST", "/api/ask", '["x"]')[0], 400)
@@ -103,7 +108,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual((job["status"], job["error"]), ("failed", "Qwen is not available."))
 
     def test_unknown_book(self):
-        for method, path in (("GET", ""), ("DELETE", ""), ("POST", "/shelf")):
+        for method, path in (("GET", ""), ("DELETE", ""), ("POST", "/shelf"), ("GET", "/cards/1"), ("POST", "/cards"), ("POST", "/cards/1")):
             self.assertEqual(self.request(method, f"/api/books/nope{path}", "{}")[0], 404)
         self.assertEqual(self.ask(question="Hi", book="nope")[0], 404)
 

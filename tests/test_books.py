@@ -3,7 +3,9 @@ import unittest
 import zipfile
 from unittest.mock import patch
 
-from books import Book, BookError, find_headings, page_spans, passages, read_book, split_book
+from PIL import Image
+
+from books import Book, BookError, _pdf_figures, find_headings, page_spans, passages, read_book, split_book
 
 
 def make_pdf(text: str) -> bytes:
@@ -30,7 +32,13 @@ def make_pdf(text: str) -> bytes:
     return bytes(out)
 
 
-def make_epub(chapter_files: dict[str, str], spine: list[str]) -> bytes:
+def make_png(size: int, colour: str = "red") -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (size, size), colour).save(out, "PNG")
+    return out.getvalue()
+
+
+def make_epub(chapter_files: dict[str, str | bytes], spine: list[str]) -> bytes:
     manifest = "".join(
         f'<item id="id{i}" href="{href}" media-type="application/xhtml+xml"/>'
         for i, href in enumerate(spine)
@@ -100,6 +108,24 @@ class ReadBookTests(unittest.TestCase):
         self.assertIn("First & second\u2019line.", text)
         for noise in ("Hidden title", "color:red", "alert"):
             self.assertNotIn(noise, text)
+
+    def test_epub_figures_know_their_place_and_caption(self):
+        page = ('<p>Before.</p><img src="../img/map%201.png" alt="A map of the city"/><p>After.</p><img src="../img/dot.png"/>'
+                '<img src="../img/drawing.svg"/><img src="../img/missing.png"/>')
+        epub = make_epub({"OEBPS/text/1.xhtml": page, "OEBPS/img/map 1.png": make_png(200), "OEBPS/img/dot.png": make_png(9),
+                          "OEBPS/img/drawing.svg": "<svg onload='alert(1)'/>"}, ["text/1.xhtml"])
+        book = read_book("book.epub", epub)
+        self.assertEqual(book.pages, ["Before.\nAfter."])
+        self.assertEqual([(f["page"], f["offset"], f["caption"], f["mime"]) for f in book.figures], [(1, 7, "A map of the city", "image/png")])
+
+    def test_pdf_figures_skip_logos_and_find_captions(self):
+        class Page:
+            def __init__(self, *pictures):
+                self.images = [type("Picture", (), {"data": data}) for data in pictures]
+        logo, chart = make_png(100, "blue"), make_png(200)
+        reader = type("Reader", (), {"pages": [Page(logo), Page(logo, chart), Page(b"broken")]})
+        found = _pdf_figures(reader, ["One", "Text.\nFigure 2: The three circles\nMore", "Three"])
+        self.assertEqual([(f["page"], f["caption"], f["data"]) for f in found], [(2, "Figure 2: The three circles", chart)])
 
     def test_damaged_epub(self):
         with self.assertRaisesRegex(BookError, "Could not read this EPUB"):

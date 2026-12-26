@@ -154,8 +154,9 @@ def index_paragraphs(state: BuildState) -> dict:
 
 
 def build_page_index(state: BuildState) -> dict:
-    """Save the passages in the SQLite full-text table."""
+    """Save the passages in the SQLite full-text table, and the book's own figures."""
     library.add_passages(state["id"], state["paragraphs"])
+    library.add_figures(state["id"], state["book"].figures)
     return {}
 
 

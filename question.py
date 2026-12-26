@@ -1,7 +1,8 @@
 r"""Answer one question about the chosen books, with one small LangGraph.
 
-    START -> route_question -> semantic_search  -> write_answer -> END
-                          \-> precision_search -/
+    START -> route_question -> semantic_search  -> write_answer -> check_answer -> END
+         |                \-> precision_search -/
+         \-> read_chapter (when one chapter is asked) -/
 """
 from __future__ import annotations
 
@@ -12,7 +13,8 @@ from langfuse import get_client, observe
 from langgraph.graph import END, START, StateGraph
 
 import library
-from llm import ask
+from llm import LLMError, ask
+from verify import sentences, unsupported
 
 ROUTE_PROMPT = """Decide how to find the answer to a reader's question in their books. The reader may misspell words.
 
@@ -68,12 +70,15 @@ Write in the language of the QUESTION, even when the material is in another lang
 class QuestionState(TypedDict, total=False):
     question: str
     books: list   # rows from library.list_books()
+    chapter: dict | None  # from library.get_card(), when the question is about one chapter
     route: str
     parts: list   # rows from library.contents() the question is about
     page: int | None
     search: str   # corrected key words
-    hits: list    # {kind, book, page, last_page, chapter, text}
+    hits: list    # {kind, book, page, last_page, chapter, text}, and number (§) for one chapter
+    material: str  # the text the answer was written from
     answer: str
+    doubts: list | None  # sentences the check could not find in the text; None when the check did not run
 
 
 def route_question(state: QuestionState) -> dict:
@@ -149,6 +154,29 @@ def precision_search(state: QuestionState) -> dict:
     return {"hits": unique(words + library.search_meaning(state["question"], "original", 5, books))}
 
 
+# shortcut: longer chapters are cut here, about 90 pages. Search inside the chapter if books need more.
+CHAPTER_CHARS = 200_000
+
+
+def read_chapter(state: QuestionState) -> dict:
+    """A question about one chapter: read the whole chapter, no search needed."""
+    chapter, hits, size = state["chapter"], [], 0
+    for number, row in enumerate(chapter["source"], 1):
+        size += len(row["text"])
+        if size <= CHAPTER_CHARS:
+            hits.append({"kind": "original", "book": chapter["book"], "chapter": chapter["chapter"], "page": row["page"], "last_page": row["page"],
+                         "text": row["text"], "number": number})
+    return {"route": "read_chapter", "hits": hits}
+
+
+def cited(answer: str) -> set[int]:
+    """The § numbers in an answer, such as [§3] and [§5-7]."""
+    found = set()
+    for first, last in re.findall(r"§\s*(\d+)(?:\s*[-–]\s*§?\s*(\d+))?", answer):
+        found.update(range(int(first), int(last or first) + 1))
+    return found
+
+
 def write_answer(state: QuestionState) -> dict:
     """Box 5: the LLM explains the retrieved text and cites its pages."""
     if not state["hits"]:
@@ -156,33 +184,50 @@ def write_answer(state: QuestionState) -> dict:
     books = {book["id"]: book for book in state["books"]}
 
     def label(hit):
+        if "number" in hit:
+            return f"§{hit['number']}"
         pages = f"{hit['page']}-{hit['last_page']}" if hit["last_page"] != hit["page"] else hit["page"]
         book = books[hit["book"]]
         return f"{book['title']}, {book['unit']} {pages}" if len(books) > 1 else f"{book['unit']} {pages}"
 
-    contents = library.contents(list({hit["book"] for hit in state["hits"]}))  # so that names and lists are never cut short
+    contents = [] if state.get("chapter") else library.contents(list({hit["book"] for hit in state["hits"]}))  # so that names and lists are never cut short
     names = "\n".join(f"[{label(part)}] {part['chapter']}" for part in contents)
     material = "\n\n".join(f"[{label(h)}] {h['kind'].upper()} {h['chapter']}\n{h['text']}" for h in state["hits"])
-    return {"answer": ask(ANSWER_PROMPT.format(example=label(state["hits"][0]), contents=names, material=material,
-                                            question=state["question"]),
-                          "write-answer")}
+    answer = ask(ANSWER_PROMPT.format(example=label(state["hits"][0]), contents=names, material=material, question=state["question"]),
+                 "write-answer")
+    hits = [hit for hit in state["hits"] if hit["number"] in cited(answer)] if state.get("chapter") else state["hits"]
+    return {"answer": answer, "hits": hits, "material": f"{names}\n\n{material}"}
+
+
+def check_answer(state: QuestionState) -> dict:
+    """Read the answer against the same text once more. The reader is told about sentences that it does not back up."""
+    claims = [claim for part in sentences(state["answer"]) if (claim := re.sub(r"\[[^\]]*\]\.?", "", part).strip())]
+    if not state["hits"]:
+        return {"doubts": None}
+    try:
+        wrong = unsupported(state["material"], claims)
+    except LLMError:
+        return {"doubts": None}  # the answer is still useful without the check
+    return {"doubts": [claim for i, claim in enumerate(claims) if i in wrong]}
 
 
 _builder = StateGraph(QuestionState)
-for node in (route_question, semantic_search, precision_search, write_answer):
+for node in (route_question, semantic_search, precision_search, read_chapter, write_answer, check_answer):
     _builder.add_node(node)
-_builder.add_edge(START, "route_question")
+_builder.add_conditional_edges(START, lambda state: "read_chapter" if state.get("chapter") else "route_question", ["read_chapter", "route_question"])
+_builder.add_edge("read_chapter", "write_answer")
 _builder.add_conditional_edges("route_question", lambda state: state["route"], ["semantic_search", "precision_search"])
 _builder.add_edge("semantic_search", "write_answer")
 _builder.add_edge("precision_search", "write_answer")
-_builder.add_edge("write_answer", END)
+_builder.add_edge("write_answer", "check_answer")
+_builder.add_edge("check_answer", END)
 QUESTION_GRAPH = _builder.compile()
 
 
-def answer_question(question: str, books: list[dict]) -> dict:
-    """`books` are the rows of library.list_books() to look in."""
+def answer_question(question: str, books: list[dict], chapter: dict | None = None) -> dict:
+    """`books` are the rows of library.list_books() to look in, `chapter` is one of their cards."""
     with get_client().start_as_current_observation(name="answer-question", input=question,
                                                    metadata={"books": [b["title"] for b in books]}) as trace:
-        result = QUESTION_GRAPH.invoke({"question": question, "books": books})
+        result = QUESTION_GRAPH.invoke({"question": question, "books": books, "chapter": chapter})
         trace.update(output=result["answer"], metadata={"route": result["route"]})
         return result

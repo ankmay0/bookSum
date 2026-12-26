@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import build
+import cards
 import library
 import question
 
@@ -39,6 +40,9 @@ class LibraryTests(unittest.TestCase):
         for search in ("semantic_search", "precision_search"):
             self.assertIn(("route_question", search), found)
             self.assertIn((search, "write_answer"), found)
+        self.assertIn(("read_chapter", "write_answer"), found)
+        self.assertIn(("write_answer", "check_answer"), found)
+        self.assertEqual(edges(cards.CHAPTER_GRAPH), {("__start__", "condense"), ("condense", "write_card"), ("write_card", "verify"), ("verify", "__end__")})
 
     def test_one_call_per_chapter_then_one_for_the_book(self):
         prompts = [call.args[0] for call in self.asked.call_args_list]

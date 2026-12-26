@@ -1,12 +1,12 @@
 # bookSum test cases
 
-Tested 24 December 2026 with Qwen 3.6 35B on the Mac, four questions at a time.
+Questions tested 24 December 2026, reader cards 26 December 2026, with Qwen 3.6 35B on the Mac.
 
 | Check | Before | Now |
 | --- | --- | --- |
 | Questions about *The 7 Habits* (219-page PDF) | 12 of 20 | 20 of 20 live, 19 of 20 in the run before |
 | Questions about *Alice in Wonderland* and across all books | not possible or not tried | 12 of 12 |
-| Automatic code checks (no model) | | 43 of 43 |
+| Automatic code checks (no model) | | 60 of 60 |
 
 A question passes only when the answer has the expected facts and, where it matters, the right page.
 
@@ -60,6 +60,21 @@ Case 20 says "Habits 4, 5 and 6", which is right, but sometimes leaves out their
 
 Cases 15 to 20, 26 to 28 and 32 were written after the main fixes, to check questions the fixes were not made for.
 
+## Reader cards
+
+Tested with *Flatland*, a public-domain EPUB with 23 chapters and 11 drawings.
+
+| Check | Result |
+| --- | --- |
+| Every chapter gets a card | 23 of 23, in about 3 minutes |
+| The quote on the card is in the book word for word | 23 of 23 |
+| Length of the condensed chapters | 20% to 36% of the original, 26% on average |
+| Made-up statements mixed in on purpose (20 texts, 3 each) | 60 of 60 found |
+| Statements with one small fact changed | 8 of 8 found, but 1 of 6 true ones was rejected too |
+| Drawings of the book shown in the right chapter | pass |
+
+The first version of the check let the model describe every problem. It sometimes wrote thousands of words and the card failed. Now it answers yes or no for each statement.
+
 ## The page
 
 | Step | Result |
@@ -68,7 +83,10 @@ Cases 15 to 20, 26 to 28 and 32 were written after the main fixes, to check ques
 | Add the same file again | pass, stored once |
 | Ask one book, one shelf, all books | pass |
 | Move a book to another shelf | pass |
-| Remove a book (asks twice), then ask about it | pass, no longer found |
+| Remove a book (asks twice) | pass, gone from the library |
+| Card, condensed chapter, original text with the right passage marked, and back | pass |
+| Mark a card as read, tick an action, reload | pass, both are kept |
+| Ask one chapter, follow a § link to the text | pass |
 | Phone width (390 px) | pass, nothing cut off |
 | Restart the app | pass, books are still there |
 

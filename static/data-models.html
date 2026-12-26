@@ -7,26 +7,30 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main>
-  <header>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-2-1.6-5-2-9-2v14c4 0 7 .4 9 2 2-1.6 5-2 9-2V4c-4 0-7 .4-9 2zM12 6v14"/></svg>
-    <div><h1>bookSum</h1><p>What bookSum stores about each book.</p></div>
-    <nav>
-      <a class="button quiet" href="./">Library</a>
-      <a class="button quiet" href="how-it-works.html">How it works</a>
-      <a class="button quiet" href="architecture.html">Architecture</a>
-      <a class="button quiet" href="data-flow.html">Data flow</a>
-      <a class="button quiet" href="data-models.html" aria-current="page">Data models</a>
-      <a class="button quiet" href="api.html">API</a>
-    </nav>
-  </header>
+<header>
+  <a class="brand" href="./#/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-2-1.6-5-2-9-2v14c4 0 7 .4 9 2 2-1.6 5-2 9-2V4c-4 0-7 .4-9 2zM12 6v14"/></svg>bookSum</a>
+  <nav>
+    <a href="./#/">Library</a>
+    <a href="./#/ask">Ask</a>
+    <a href="how-it-works.html">How it works</a>
+    <a href="architecture.html">Architecture</a>
+    <a href="data-flow.html">Data flow</a>
+    <a href="data-models.html" aria-current="page">Data models</a>
+    <a href="api.html">API</a>
+  </nav>
+</header>
+<main class="guide">
+  <h1>Data models</h1>
+  <p class="muted">What bookSum stores about each book.</p>
 
   <section class="card doc">
     <h2>How they connect</h2>
-    <p class="muted">One book has many summaries, passages and embeddings. The app keeps these links itself, the database does not enforce them.</p>
+    <p class="muted">One book has many cards, figures, summaries, passages and embeddings. The app keeps these links itself, the database does not enforce them.</p>
     <div class="node blue"><b><code>books</code></b><small>One row per book. Its <code>id</code> links everything</small></div>
     <div class="arrow" aria-hidden="true">↓</div>
     <div class="tiles">
+<div class="node blue"><b><code>cards</code></b><small>One per chapter, plus one <code>overviews</code> row per book</small></div>
+<div class="node blue"><b><code>figures</code></b><small>The book's own pictures</small></div>
 <div class="node green"><b><code>summaries</code></b><small>Many per book: whole book, chapters, chunks</small></div>
 <div class="node amber"><b><code>passages</code></b><small>Many per book: the original text</small></div>
 <div class="node purple"><b>Chroma <code>library</code></b><small>One entry per summary and per passage</small></div>
@@ -75,6 +79,46 @@
   </section>
 
   <section class="card doc">
+    <h2>cards</h2>
+    <p class="muted">SQLite table in data/library.db. One row per chapter.</p>
+    <div class="scroll"><table>
+      <tr><th>Field</th><th>Type</th><th>Meaning</th></tr>
+      <tr><td><code>book</code>, <code>number</code></td><td>key</td><td>The book's <code>id</code> and the place of the chapter</td></tr>
+      <tr><td><code>chapter</code></td><td>text</td><td>Chapter title</td></tr>
+      <tr><td><code>first_row</code>, <code>last_row</code></td><td>integer</td><td>Its passages in <code>passages</code>: the original text (L3), numbered §1, §2 and so on</td></tr>
+      <tr><td><code>page</code>, <code>last_page</code></td><td>integer</td><td>First and last page covered</td></tr>
+      <tr><td><code>card</code></td><td>JSON</td><td>L1: <code>one_line</code>, <code>ideas</code>, <code>diagram</code>, <code>quote</code>, <code>actions</code>, <code>question</code>, <code>answer</code></td></tr>
+      <tr><td><code>condensed</code></td><td>JSON</td><td>L2: a list of <code>heading</code>, <code>text</code>, <code>first</code> and <code>last</code> §</td></tr>
+      <tr><td><code>card_words</code>, <code>condensed_words</code>, <code>source_words</code></td><td>integer</td><td>Lengths, for reading time and the condensed share</td></tr>
+      <tr><td><code>done</code>, <code>ticked</code></td><td>0 or 1, JSON</td><td>Read or not, and which actions are ticked</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
+    <h2>overviews</h2>
+    <p class="muted">SQLite table in data/library.db. A book has all its cards once this row exists.</p>
+    <div class="scroll"><table>
+      <tr><th>Field</th><th>Type</th><th>Meaning</th></tr>
+      <tr><td><code>book</code></td><td>text, key</td><td>The book's <code>id</code></td></tr>
+      <tr><td><code>author</code></td><td>text</td><td>As printed in the book, or empty</td></tr>
+      <tr><td><code>paragraph</code></td><td>text</td><td>The book in one paragraph</td></tr>
+      <tr><td><code>ideas</code></td><td>JSON</td><td>Its five big ideas</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
+    <h2>figures</h2>
+    <p class="muted">SQLite table in data/library.db. Pictures taken from the PDF or EPUB.</p>
+    <div class="scroll"><table>
+      <tr><th>Field</th><th>Type</th><th>Meaning</th></tr>
+      <tr><td><code>id</code>, <code>book</code></td><td>integer, text</td><td>Its own number, and the book's <code>id</code></td></tr>
+      <tr><td><code>page</code>, <code>offset</code></td><td>integer</td><td>Where it stands in the book</td></tr>
+      <tr><td><code>caption</code></td><td>text</td><td>The book's own caption, or empty</td></tr>
+      <tr><td><code>mime</code>, <code>data</code></td><td>text, bytes</td><td>The picture itself: PNG, JPEG, GIF or WebP</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card doc">
     <h2>Embeddings</h2>
     <p class="muted">Chroma collection called library, in data/chroma</p>
     <div class="scroll"><table>
@@ -95,10 +139,13 @@
     <div class="scroll"><table>
       <tr><th>Model</th><th>Fields</th><th>Used for</th></tr>
       <tr><td>Job</td><td><code>id</code>, <code>status</code>, <code>step</code>, <code>title</code>, <code>shelf</code>, <code>error</code></td><td>A book being read, or one that failed</td></tr>
-      <tr><td>Book</td><td><code>unit</code>, <code>pages</code>, <code>outline</code></td><td>The opened file</td></tr>
+      <tr><td>Card job</td><td><code>step</code> or <code>error</code></td><td>A book whose cards are being made, or could not be</td></tr>
+      <tr><td>Book</td><td><code>unit</code>, <code>pages</code>, <code>outline</code>, <code>figures</code></td><td>The opened file</td></tr>
       <tr><td>BuildState</td><td><code>id</code>, <code>filename</code>, <code>data</code>, <code>book</code>, <code>chapters</code>, <code>chunks</code>, <code>summaries</code>, <code>summary</code>, <code>sections</code>, <code>page_map</code>, <code>paragraphs</code></td><td>Passed between the build steps</td></tr>
-      <tr><td>QuestionState</td><td><code>question</code>, <code>books</code>, <code>route</code>, <code>parts</code>, <code>page</code>, <code>search</code>, <code>hits</code>, <code>answer</code></td><td>Passed between the question steps</td></tr>
-      <tr><td>Hit</td><td><code>kind</code>, <code>book</code>, <code>page</code>, <code>last_page</code>, <code>chapter</code>, <code>text</code></td><td>One piece of text found by a search</td></tr>
+      <tr><td>CardState</td><td><code>book</code>, <code>chapters</code>, <code>report</code></td><td>The chapters of one book still to do</td></tr>
+      <tr><td>ChapterState</td><td><code>book</code>, <code>number</code>, <code>title</code>, <code>rows</code>, <code>condensed</code>, <code>card</code>, <code>report</code></td><td>Passed between the card steps</td></tr>
+      <tr><td>QuestionState</td><td><code>question</code>, <code>books</code>, <code>chapter</code>, <code>route</code>, <code>parts</code>, <code>page</code>, <code>search</code>, <code>hits</code>, <code>material</code>, <code>answer</code>, <code>doubts</code></td><td>Passed between the question steps</td></tr>
+      <tr><td>Hit</td><td><code>kind</code>, <code>book</code>, <code>page</code>, <code>last_page</code>, <code>chapter</code>, <code>text</code>, <code>number</code></td><td>One piece of text found by a search, or read from one chapter</td></tr>
     </table></div>
   </section>
 </main>

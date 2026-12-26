@@ -5,11 +5,13 @@ import io
 import posixpath
 import re
 import zipfile
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from urllib.parse import unquote
 from xml.etree import ElementTree
 
+from PIL import Image
 from pypdf import PdfReader
 
 TEXT_EXTENSIONS = {"txt", "md", "markdown"}
@@ -25,6 +27,7 @@ class Book:
     unit: str         # what a "page" is called: Page (PDF), Section (EPUB) or Part (plain text)
     pages: list[str]  # page 1 is pages[0]; empty pages stay, so numbers match the PDF
     outline: list     # (level, page, title) from PDF bookmarks or EPUB files; level 0 is a chapter
+    figures: list = field(default_factory=list)  # {page, offset, caption, mime, data}
 
 
 def read_book(filename: str, data: bytes) -> Book:
@@ -34,8 +37,8 @@ def read_book(filename: str, data: bytes) -> Book:
     elif ext == "pdf":
         book = _read_pdf(data)
     elif ext == "epub":
-        pages = _epub_pages(data)
-        book = Book("Section", pages, [(0, i, page.split("\n")[0][:80]) for i, page in enumerate(pages, 1)])
+        pages, figures = _epub_pages(data)
+        book = Book("Section", pages, [(0, i, page.split("\n")[0][:80]) for i, page in enumerate(pages, 1)], figures)
     else:
         raise BookError("Unsupported file type. Upload a PDF, EPUB, TXT or Markdown book.")
     # Some PDFs yield broken characters that SQLite and Chroma refuse.
@@ -147,11 +150,42 @@ def _read_pdf(data: bytes) -> Book:
                 raise BookError("This PDF is password-protected. Remove the password and upload it again.") from exc
         # the printed number at the foot often differs from the PDF page and would be cited by mistake
         pages = [re.sub(r"\n\s*\d{1,4}\s*$", "", page.extract_text() or "") for page in reader.pages]
-        return Book("Page", pages, _pdf_outline(reader))
+        return Book("Page", pages, _pdf_outline(reader), _pdf_figures(reader, pages))
     except BookError:
         raise
     except Exception as exc:
         raise BookError("Could not read this PDF. It may be damaged.") from exc
+
+
+def _figure(data: bytes, **place) -> list[dict]:
+    """A picture that browsers can show and that is big enough to be a figure, not an icon or a line."""
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format in ("PNG", "JPEG", "GIF", "WEBP") and min(image.size) >= 80:
+                return [{**place, "mime": Image.MIME[image.format], "data": data}]
+    except Exception:
+        pass  # a damaged picture should not stop the book
+    return []
+
+
+_CAPTION = re.compile(r"^[ \t]*((?:Figure|Fig\.|Illustration|Diagram|Table|Exhibit)\s*\d[^\n]{0,160})", re.M | re.I)
+
+
+def _pdf_figures(reader: PdfReader, pages: list[str]) -> list[dict]:
+    # shortcut: only pictures are found. Diagrams drawn with lines and text need the page rendered as an image.
+    found = []
+    for number, page in enumerate(reader.pages, 1):
+        caption = _CAPTION.search(pages[number - 1])
+        try:
+            for image in page.images:
+                found += _figure(image.data, page=number, offset=caption.start() if caption else 0, caption=caption[1].strip() if caption else "")
+        except Exception:
+            continue
+    seen = Counter(figure["data"] for figure in found)
+    found = [figure for figure in found if seen[figure["data"]] == 1]  # a logo on every page is not a figure
+    if len({figure["page"] for figure in found}) > len(pages) / 2:  # scanned pages: keep only what the book calls a figure
+        found = [figure for figure in found if figure["caption"]]
+    return found
 
 
 def _pdf_outline(reader: PdfReader) -> list[tuple[int, int, str]]:
@@ -173,6 +207,9 @@ def _pdf_outline(reader: PdfReader) -> list[tuple[int, int, str]]:
     return entries
 
 
+IMAGE_MARK = "\ue000"  # stands where a picture was; no book uses this character
+
+
 class _HTMLText(HTMLParser):
     _SKIP = {"script", "style", "head"}
     _BREAKS = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6",
@@ -181,6 +218,7 @@ class _HTMLText(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
+        self.images: list[dict] = []
         self._skip = 0
 
     def handle_starttag(self, tag, attrs):
@@ -188,9 +226,14 @@ class _HTMLText(HTMLParser):
             self._skip += 1
         elif tag in self._BREAKS:
             self.parts.append("\n")
+        elif tag == "img" and not self._skip:
+            self.parts.append(f"\n{IMAGE_MARK}{len(self.images)}\n")
+            self.images.append(dict(attrs))
 
     def handle_startendtag(self, tag, attrs):
-        if tag in self._BREAKS:
+        if tag == "img":
+            self.handle_starttag(tag, attrs)
+        elif tag in self._BREAKS:
             self.parts.append("\n")
 
     def handle_endtag(self, tag):
@@ -204,15 +247,25 @@ class _HTMLText(HTMLParser):
             self.parts.append(data)
 
 
-def _visible_text(html: str) -> str:
+def _visible_text(html: str) -> tuple[str, list[tuple[int, str, str]]]:
+    """The readable text, and (offset, file, caption) of every picture in it."""
     parser = _HTMLText()
     parser.feed(html)
     parser.close()
     lines = [re.sub(r"\s+", " ", line).strip() for line in "".join(parser.parts).splitlines()]
-    return "\n".join(line for line in lines if line)
+    kept, images = "", []
+    for line in filter(None, lines):
+        if line.startswith(IMAGE_MARK):
+            image = parser.images[int(line[1:])]
+            caption = " ".join((image.get("alt") or "").split())
+            images.append((len(kept), image.get("src") or "", caption if " " in caption else ""))  # one word is mostly "image" or a file name
+        else:
+            kept += ("\n" if kept else "") + line
+    return kept, images
 
 
-def _epub_pages(data: bytes) -> list[str]:
+def _epub_pages(data: bytes) -> tuple[list[str], list[dict]]:
+    """The text of every file in reading order, and the figures in them."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             container = ElementTree.fromstring(archive.read("META-INF/container.xml"))
@@ -228,15 +281,23 @@ def _epub_pages(data: bytes) -> list[str]:
                 for item in package.findall(".//{*}manifest/{*}item")
             }
             names = set(archive.namelist())
-            chapters = []
+            chapters, figures = [], []
             for ref in package.findall(".//{*}spine/{*}itemref"):
                 href = manifest.get(ref.get("idref"))
                 if not href:
                     continue
                 path = posixpath.normpath(posixpath.join(base, unquote(href.split("#")[0])))
-                if path in names:
-                    chapters.append(_visible_text(archive.read(path).decode("utf-8", errors="replace")))
-            return [chapter for chapter in chapters if chapter]
+                if path not in names:
+                    continue
+                text, images = _visible_text(archive.read(path).decode("utf-8", errors="replace"))
+                if not text:
+                    continue  # a cover, for example
+                chapters.append(text)
+                for offset, source, caption in images:
+                    picture = posixpath.normpath(posixpath.join(posixpath.dirname(path), unquote(source)))
+                    if picture in names:
+                        figures += _figure(archive.read(picture), page=len(chapters), offset=offset, caption=caption)
+            return chapters, figures
     except BookError:
         raise
     except Exception as exc:
