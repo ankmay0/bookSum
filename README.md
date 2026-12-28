@@ -56,7 +56,7 @@ uv run python scripts/save_api_contract.py                # after changing the A
 uv run alembic revision --autogenerate -m "what changes"  # after changing a table
 ```
 
-The frontend needs Node 22.12 or newer, and a running bookSum behind it:
+The frontend needs Node 22.18 or newer, and a running bookSum behind it:
 
 ```sh
 cd frontend
