@@ -82,6 +82,10 @@ textarea {
   outline: 3px solid rgba(51, 70, 201, 0.45);
   outline-offset: 2px;
 }
+/* the app moves the focus here for screen readers, a reader cannot do anything with it */
+main:focus-visible {
+  outline: none;
+}
 .muted {
   color: var(--muted);
   font-size: 0.88rem;
