@@ -27,6 +27,28 @@ jobs:
           uv export --frozen --no-dev --format requirements-txt -o /tmp/requirements.txt
           uv run pip-audit -r /tmp/requirements.txt --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9  # Pillow ImageMath: not used here, no fixed release yet
 
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: Types match the API contract
+        run: npm run api-types && git diff --exit-code src/api/schema.d.ts
+      - run: npm audit --omit=dev --audit-level=high
+
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 15

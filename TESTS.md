@@ -1,12 +1,12 @@
 # bookSum test cases
 
-Questions tested 24 December 2026, reader cards 26 December 2026, new backend 27 December 2026, with Qwen 3.6 35B on the Mac.
+Questions tested 24 December 2026, reader cards 26 December 2026, new backend 27 December 2026, React frontend 28 December 2026, with Qwen 3.6 35B on the Mac.
 
 | Check | Before | Now |
 | --- | --- | --- |
 | Questions about *The 7 Habits* (219-page PDF) | 12 of 20 | 19 or 20 of 20, see case 20 |
 | Questions about *Alice in Wonderland* and across all books | not possible or not tried | 12 of 12 |
-| Automatic code checks (no model) | | 75 of 75, and 64 of 64 with real databases |
+| Automatic code checks (no model) | | 84 of 84, 64 of 64 with real databases, and 36 of 36 for the frontend |
 
 A question passes only when the answer has the expected facts and, where it matters, the right page.
 
@@ -92,6 +92,8 @@ The first version of the check let the model describe every problem. It sometime
 | Phone width (390 px) | pass, nothing cut off |
 | Restart the app | pass, books are still there |
 
+The React version was compared with the page before it, on 13 screens with the same data: the place, size, colour and font of the texts are the same. The guides also have the *Sign out* button and the footer now. All screens fit a phone (390 px), and old bookmarks open the right screen.
+
 ## The new backend
 
 | Check | Result |
@@ -108,6 +110,7 @@ The first version of the check let the model describe every problem. It sometime
 
 ```sh
 uv run pytest tests/unit
+(cd frontend && npm ci && npm test)
 docker compose -f docker/test.yml up -d --wait && uv run pytest tests/integration
 set -a; . ./.env; set +a; uv run python scripts/live_check.py http://localhost:7861 -v
 ```
