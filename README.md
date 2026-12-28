@@ -38,7 +38,7 @@ flowchart TD
 | `app/modules/` | `auth`, `books`, `reader`, `jobs` and `ai`. Modules call each other only through `services.py` |
 | `app/modules/ai/` | the LangGraph flows (`graphs`), their steps (`nodes`), the texts for the model (`prompts`) |
 | `app/core`, `databases`, `providers`, `workers`, `shared`, `routers` | settings and errors, connections, outside services, background work, common parts, all addresses |
-| `static/` | the reader and the guides |
+| `frontend/` | the reader and the guides: React, TypeScript and Vite |
 | `migrations/`, `docker/`, `scripts/`, `tests/` | database changes, container settings, helpers, checks |
 | `docs/` | decisions, and links to the guides |
 
@@ -55,6 +55,26 @@ uv run pytest tests/integration
 uv run python scripts/save_api_contract.py                # after changing the API
 uv run alembic revision --autogenerate -m "what changes"  # after changing a table
 ```
+
+The frontend needs Node 22.18 or newer, and a running bookSum behind it:
+
+```sh
+cd frontend
+npm ci
+npm run dev                                               # http://localhost:5173, updates as you type
+npm run format:check && npm run lint && npm test && npm run build
+npm run api-types                                         # after changing the API
+```
+
+`npm run dev` sends API calls to http://localhost:7861, or to `BOOKSUM_URL`. Signing in ends on that address, so open port 5173 again afterwards.
+
+| Folder in `frontend/src/` | What is in it |
+| --- | --- |
+| `app/` | the frame around every screen, and the address of each one |
+| `features/` | one folder per part: `library`, `book`, `chapter`, `ask`, `guides` |
+| `components/` | small parts that several features use |
+| `api/` | all calls to the backend, with types made from the API contract |
+| `styles/`, `test/` | the look, and helpers for the tests |
 
 Real questions through the real sign-in and model:
 

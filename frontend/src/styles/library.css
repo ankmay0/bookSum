@@ -1,0 +1,136 @@
+/* Library and book */
+.day {
+  background: var(--blue-soft);
+  border-color: #dde3ff;
+}
+.day .label {
+  margin-top: 0;
+}
+.day blockquote,
+.quote blockquote {
+  padding: 0;
+  border: 0;
+  font-size: 1.25rem;
+  line-height: 1.45;
+}
+.shelf {
+  margin-top: 26px;
+}
+.shelf .grow {
+  flex-basis: 120px;
+}
+.books {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+.book {
+  display: flex;
+  gap: 14px;
+  margin: 0;
+  padding: 14px;
+  color: inherit;
+}
+a.book:hover {
+  border-color: var(--blue);
+  text-decoration: none;
+}
+.book > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+.book .badge {
+  margin-top: 8px;
+}
+.cover {
+  flex: none;
+  width: 72px;
+  height: 104px;
+  padding: 10px 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.cover.big {
+  width: 104px;
+  height: 150px;
+  padding: 14px 11px;
+  font-size: 0.95rem;
+}
+.book-head {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 16px 0;
+}
+.book-head > :last-child {
+  min-width: 0;
+}
+.bar {
+  height: 6px;
+  margin: 12px 0 6px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--line);
+}
+.bar i {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+}
+.add-tile {
+  display: block;
+  width: 100%;
+  margin-top: 18px;
+  padding: 22px;
+  border: 2px dashed #c7cef5;
+  border-radius: 16px;
+  background: none;
+  color: var(--blue);
+  font-weight: 600;
+  cursor: pointer;
+}
+.add-tile small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+}
+.ideas {
+  margin: 10px 0 0;
+  padding-left: 22px;
+}
+.ideas li {
+  padding: 5px 0 5px 4px;
+}
+.ideas li::marker {
+  color: var(--blue);
+  font-weight: 700;
+}
+.chapters {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.chapters a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  color: inherit;
+}
+.chapters .grow {
+  flex-basis: 0;
+  overflow-wrap: anywhere;
+}
+.count {
+  flex: none;
+  width: 22px;
+  color: var(--blue);
+  font-weight: 700;
+}

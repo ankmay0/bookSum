@@ -2,11 +2,9 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from prometheus_client import REGISTRY, start_http_server
 
 from app.core.config import get_settings
@@ -17,8 +15,7 @@ from app.core.observability import setup_tracing
 from app.providers.tracing import setup_langfuse
 from app.routers import api, health
 from app.routers.metrics import WorkCollector
-
-STATIC = Path(__file__).parent.parent / "static"
+from app.routers.page import mount_page
 
 
 @asynccontextmanager
@@ -51,7 +48,7 @@ def create_app() -> FastAPI:
     app.add_middleware(RequestMiddleware)
     app.include_router(health.router)
     app.include_router(api.router)
-    app.mount("/", StaticFiles(directory=STATIC, html=True), name="page")
+    mount_page(app)
     setup_tracing(settings.service_name, app)
     return app
 
